@@ -436,8 +436,9 @@ Module Type SAIL_VALUE.
       to be updated. *)
   Parameter destructure_assignment : Assignment.destructure t → t → list (Assignment.place t * t).
 
-  (** <<update_place p x v>> updates the value [v], by replacing the subvalue at [p] with [x].*)
-  Parameter update_place : Assignment.place t → t → t → t.
+  (** <<update_place ord p x v>> updates the value [v], by replacing the subvalue at [p] with [x].
+      Vector indices in [p] are for vectors with order [ord]. *)
+  Parameter update_place : Ast.order → Assignment.place t → t → t → t.
 
   (** The root identifier a place ultimately writes to: the variable for
       [PL_id], or the register for a [PL_register] whose value pins down

@@ -44,7 +44,7 @@ type ('v, 'r, 's, 'a) zexp_aux =
 | Z_try_handlers of ('v, 'r, 's, 'a) zexp * ('s * 'r)
 | Z_exit of ('v, 'r, 's, 'a) zexp
 | Z_assert of ('v, 'r, 's, 'a) zexp * 'a exp
-| Z_assert_message of ('v, 'r, 's, 'a) zexp * 'r
+| Z_assert_message of ('v, 'r, 's, 'a) zexp * 's option * 'r
 | Z_pair_1 of ('v, 'r, 's, 'a) zexp * pair_case * 'a exp
 | Z_pair_2 of ('v, 'r, 's, 'a) zexp * pair_case * 'r
 | Z_list of ('v, 'r, 's, 'a) zexp * list_case * 'r list * 'a exp list
@@ -547,6 +547,11 @@ module Residual =
        in
        ({ this = this'; eff = ((||) (fst x).eff (fst y).eff) }, b))
 
+  (** val mk_assert_failed : Tannot.t annot -> t -> t -> t **)
+
+  let mk_assert_failed ann x msg =
+    ({ this = None; eff = true }, (B.mk_assert ann (snd x) (snd msg)))
+
   (** val mk_ref : Tannot.t annot -> id -> value * B.t **)
 
   let mk_ref ann id0 =
@@ -983,13 +988,14 @@ module Residual =
                   | Some v -> v
                   | None -> L.top) rs
 
-  (** val assign_place : state -> (L.t place * L.t) -> state **)
+  (** val assign_place : order -> state -> (L.t place * L.t) -> state **)
 
-  let assign_place _UU03c3_ = function
+  let assign_place ord _UU03c3_ = function
   | (p, x) ->
     (match L.place_root p with
      | Some id0 ->
-       assign_id id0 (L.update_place p x (state_lookup _UU03c3_ id0)) _UU03c3_
+       assign_id id0 (L.update_place ord p x (state_lookup _UU03c3_ id0))
+         _UU03c3_
      | None ->
        set_registers (IdMap.map (fun _ -> L.top) _UU03c3_.registers) _UU03c3_)
 
@@ -999,10 +1005,12 @@ module Residual =
     let v = match (fst exp0).this with
             | Some v -> v
             | None -> L.top in
+    let LZ_aux (_, annot0) = zl in
     let (o, _) = Destructure.zlexp_to_destructure (subexp_values rs) zl in
     (match o with
      | Some d ->
-       fold_left assign_place (L.destructure_assignment d v) _UU03c3_
+       fold_left (assign_place (Tannot.get_order (snd annot0)))
+         (L.destructure_assignment d v) _UU03c3_
      | None -> _UU03c3_)
  end
 
@@ -1080,7 +1088,7 @@ module Make =
   | Return_value (v, s) -> return_value v s
 
   type question = { q_path : L.cond; q_cond : R.value;
-                    q_arms : Tannot.t exp list }
+                    q_arms : Tannot.t exp list; q_assert : R.value option }
 
   (** val q_path : question -> L.cond **)
 
@@ -1097,13 +1105,24 @@ module Make =
   let q_arms q =
     q.q_arms
 
+  (** val q_assert : question -> R.value option **)
+
+  let q_assert q =
+    q.q_assert
+
   type 'a coq_M = (question, R.value, function_return, coq_Empty_set, 'a) t
 
   (** val ask : R.state -> R.value -> Tannot.t exp list -> branch coq_M **)
 
   let ask _UU03c3_ cond0 arms =
-    Branch ({ q_path = (R.path _UU03c3_); q_cond = cond0; q_arms = arms },
-      pure)
+    Branch ({ q_path = (R.path _UU03c3_); q_cond = cond0; q_arms = arms;
+      q_assert = None }, pure)
+
+  (** val report_failure : R.state -> R.value -> R.value -> unit coq_M **)
+
+  let report_failure _UU03c3_ cond0 msg =
+    Branch ({ q_path = (R.path _UU03c3_); q_cond = cond0; q_arms = [];
+      q_assert = (Some msg) }, (fun _ -> pure ()))
 
   type t = (L.t option IdMap.t, R.t, R.state, Tannot.t) zexp
 
@@ -1224,7 +1243,10 @@ module Make =
   | Z_return parent -> Some (parent, [])
   | Z_exit parent -> Some (parent, [])
   | Z_assert (parent, _) -> Some (parent, [])
-  | Z_assert_message (parent, r) -> Some (parent, (r :: []))
+  | Z_assert_message (parent, o, r) ->
+    (match o with
+     | Some _ -> None
+     | None -> Some (parent, (r :: [])))
   | Z_pair_1 (parent, _, _) -> Some (parent, [])
   | Z_pair_2 (parent, _, r) -> Some (parent, (r :: []))
   | Z_list (parent, _, rs, _) -> Some (parent, rs)
@@ -1288,13 +1310,36 @@ module Make =
     | Z_exit parent ->
       pure ((parent, _UU03c3_), (Coq_inr (R.mk_exit annot0 focus)))
     | Z_assert (parent, msg) ->
+      let passed = fun _UU03c3_0 ->
+        pure ((parent, _UU03c3_0), (Coq_inr
+          (R.mk_block annot0
+            ((R.mk_literal annot0 (L_aux (L_unit, (fst annot0)))) :: (focus :: [])))))
+      in
+      let failed = fun _UU03c3__p _UU03c3_0 ->
+        pure (((Z_aux ((Z_assert_message (parent, _UU03c3__p, focus)),
+          annot0)), _UU03c3_0), (Coq_inl msg))
+      in
       if R.is_true _UU03c3_ (fst focus)
-      then pure ((parent, _UU03c3_), (Coq_inr
-             (R.mk_literal annot0 (L_aux (L_unit, (fst annot0))))))
-      else pure (((Z_aux ((Z_assert_message (parent, focus)), annot0)),
-             _UU03c3_), (Coq_inl msg))
-    | Z_assert_message (parent, b) ->
-      pure ((parent, _UU03c3_), (Coq_inr (R.mk_assert annot0 b focus)))
+      then passed _UU03c3_
+      else if R.is_false _UU03c3_ (fst focus)
+           then failed None _UU03c3_
+           else bind (ask _UU03c3_ (fst focus) (msg :: [])) (fun b ->
+                  match b with
+                  | Take_true -> passed (R.assume (fst focus) _UU03c3_)
+                  | Take_false ->
+                    failed None (R.assume_not (fst focus) _UU03c3_)
+                  | Explore_both ->
+                    failed (Some (R.assume (fst focus) _UU03c3_))
+                      (R.assume_not (fst focus) _UU03c3_))
+    | Z_assert_message (parent, o, b) ->
+      (match o with
+       | Some _UU03c3__p ->
+         pure ((parent, (fst (R.join (_UU03c3__p, true) (R.dead _UU03c3_)))),
+           (Coq_inr (R.mk_assert annot0 b focus)))
+       | None ->
+         bind (report_failure _UU03c3_ (fst b) (fst focus)) (fun _ ->
+           pure ((parent, _UU03c3_), (Coq_inr
+             (R.mk_assert_failed annot0 b focus)))))
     | Z_pair_1 (parent, _UU03b3_, y) ->
       pure (((Z_aux ((Z_pair_2 (parent, _UU03b3_, focus)), annot0)),
         _UU03c3_), (Coq_inl y))

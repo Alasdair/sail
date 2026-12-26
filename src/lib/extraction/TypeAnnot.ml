@@ -23,6 +23,8 @@ module type S =
 
   val get_split : t -> Types.vector_concat_split
 
+  val get_order : t -> order
+
   val is_bitvector : t -> bool
 
   val annotate : Parse_ast.l -> string -> t -> t

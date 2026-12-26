@@ -663,6 +663,11 @@ module Tannot = struct
         | _ -> No_split
       )
 
+  let get_order tannot =
+    let default_order = Ord_aux (Ord_dec, Parse_ast.Unknown) in
+    if Type_check.is_empty_tannot tannot then default_order
+    else Option.value ~default:default_order Type_check.(Env.get_default_order_opt (env_of_tannot tannot))
+
   let is_bitvector tannot = is_bitvector_typ (Type_check.typ_of_tannot tannot)
 
   let annotate l attr tannot = Type_check.map_uannot (add_attribute l attr None) tannot
@@ -683,7 +688,7 @@ module Make (Lattice : SAIL_VALUE) = struct
     | Z_try_handlers (p, _)
     | Z_exit p
     | Z_assert (p, _)
-    | Z_assert_message (p, _)
+    | Z_assert_message (p, _, _)
     | Z_pair_1 (p, _, _)
     | Z_pair_2 (p, _, _)
     | Z_list (p, _, _, _)
@@ -768,7 +773,7 @@ module Make (Lattice : SAIL_VALUE) = struct
               | Z_return parent -> string "return" ^^ space ^^ hole n
               | Z_exit parent -> string "exit" ^^ space ^^ hole n
               | Z_assert (parent, msg) -> string "assert" ^^ parens (hole n ^^ comma ^^ space ^^ doc_exp msg)
-              | Z_assert_message (parent, r) -> string "assert" ^^ parens (doc_residual r ^^ comma ^^ space ^^ hole n)
+              | Z_assert_message (parent, _, r) -> string "assert" ^^ parens (doc_residual r ^^ comma ^^ space ^^ hole n)
               | Z_pair_1 (parent, c, exp) -> doc_pair c (hole n) (doc_exp exp)
               | Z_pair_2 (parent, c, r) -> doc_pair c (doc_residual r) (hole n)
               | Z_list (parent, c, rs, exps) ->

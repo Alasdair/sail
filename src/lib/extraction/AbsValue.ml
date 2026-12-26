@@ -752,31 +752,57 @@ module Dom =
       V_bitvector (N.iter (Z.to_N n) (Dbv.append Dbv.unknown_bit) Dbv.zwbv)
     | None -> V_top
 
-  (** val get_vector_elem : value -> Big_int_Z.big_int -> value **)
+  (** val index_from_last :
+      order -> Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int **)
 
-  let get_vector_elem xs i =
+  let index_from_last ord len i =
+    let Ord_aux (o, _) = ord in
+    (match o with
+     | Ord_inc -> Z.sub (Z.sub len Big_int_Z.unit_big_int) i
+     | Ord_dec -> i)
+
+  (** val set_vector_range :
+      order -> value -> Big_int_Z.big_int -> Big_int_Z.big_int -> value ->
+      value **)
+
+  let set_vector_range ord base n m new0 =
+    match concrete_bv_length base with
+    | Some len ->
+      set_bv_range base (index_from_last ord len n)
+        (index_from_last ord len m) new0
+    | None -> V_top
+
+  (** val get_vector_elem : order -> value -> Big_int_Z.big_int -> value **)
+
+  let get_vector_elem ord xs i =
     match xs with
     | V_vector vs ->
       let n = Z.of_nat (length vs) in
       if (&&) (Z.leb Big_int_Z.zero_big_int i) (Z.ltb i n)
       then (match nth_error vs
-                    (Z.to_nat (Z.sub (Z.sub n Big_int_Z.unit_big_int) i)) with
+                    (Z.to_nat
+                      (Z.sub (Z.sub n Big_int_Z.unit_big_int)
+                        (index_from_last ord n i))) with
             | Some x -> x
             | None -> V_top)
       else V_top
     | _ -> V_top
 
-  (** val set_vector_elem : value -> Big_int_Z.big_int -> value -> value **)
+  (** val set_vector_elem :
+      order -> value -> Big_int_Z.big_int -> value -> value **)
 
-  let set_vector_elem xs i v =
+  let set_vector_elem ord xs i v =
     match xs with
-    | V_bitvector _ -> set_bv_range xs i i v
+    | V_bitvector _ -> set_vector_range ord xs i i v
     | V_vector vs ->
       let n = Z.of_nat (length vs) in
       if (&&) (Z.leb Big_int_Z.zero_big_int i) (Z.ltb i n)
       then V_vector
              (vector_update vs
-               (Z.to_nat (Z.sub (Z.sub n Big_int_Z.unit_big_int) i)) v)
+               (Z.to_nat
+                 (Z.sub (Z.sub n Big_int_Z.unit_big_int)
+                   (index_from_last ord n i)))
+               v)
       else V_top
     | _ -> V_top
 
@@ -1059,47 +1085,52 @@ module Dom =
       | Unmatched -> V_bool false
    end
 
-  (** val read_place : value place -> value -> value **)
+  (** val read_place : order -> value place -> value -> value **)
 
-  let rec read_place p v =
+  let rec read_place ord p v =
     match p with
     | PL_vector (p', n) ->
       (match concrete_int n with
-       | Some i -> get_vector_elem (read_place p' v) i
+       | Some i -> get_vector_elem ord (read_place ord p' v) i
        | None -> V_top)
     | PL_vector_range (_, _, _) -> V_top
-    | PL_field (p', fld) -> get_field (read_place p' v) (Aux.unwrap fld)
+    | PL_field (p', fld) -> get_field (read_place ord p' v) (Aux.unwrap fld)
     | _ -> v
 
-  (** val update_place : value place -> value -> value -> value **)
+  (** val update_place : order -> value place -> value -> value -> value **)
 
-  let rec update_place p x v =
+  let rec update_place ord p x v =
     match p with
     | PL_vector (p', n) ->
       (match concrete_int n with
-       | Some i -> update_place p' (set_vector_elem (read_place p' v) i x) v
-       | None -> update_place p' (set_unknown_elem (read_place p' v) x) v)
-    | PL_vector_range (p', hi, lo) ->
-      (match concrete_int hi with
-       | Some h ->
-         (match concrete_int lo with
-          | Some l -> update_place p' (set_bv_range (read_place p' v) h l x) v
+       | Some i ->
+         update_place ord p' (set_vector_elem ord (read_place ord p' v) i x) v
+       | None ->
+         update_place ord p' (set_unknown_elem (read_place ord p' v) x) v)
+    | PL_vector_range (p', n, m) ->
+      (match concrete_int n with
+       | Some n0 ->
+         (match concrete_int m with
+          | Some m0 ->
+            update_place ord p'
+              (set_vector_range ord (read_place ord p' v) n0 m0 x) v
           | None ->
             let base =
-              match read_place p' v with
+              match read_place ord p' v with
               | V_bitvector bv -> forget_bits bv
               | _ -> V_top
             in
-            update_place p' base v)
+            update_place ord p' base v)
        | None ->
          let base =
-           match read_place p' v with
+           match read_place ord p' v with
            | V_bitvector bv -> forget_bits bv
            | _ -> V_top
          in
-         update_place p' base v)
+         update_place ord p' base v)
     | PL_field (p', fld) ->
-      update_place p' (set_field (read_place p' v) (Aux.unwrap fld) x) v
+      update_place ord p'
+        (set_field (read_place ord p' v) (Aux.unwrap fld) x) v
     | _ -> x
 
   (** val destructure_assignment :

@@ -172,9 +172,15 @@ module Dom :
 
   val forget_bits : Dbv.t -> value
 
-  val get_vector_elem : value -> Big_int_Z.big_int -> value
+  val index_from_last :
+    order -> Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int
 
-  val set_vector_elem : value -> Big_int_Z.big_int -> value -> value
+  val set_vector_range :
+    order -> value -> Big_int_Z.big_int -> Big_int_Z.big_int -> value -> value
+
+  val get_vector_elem : order -> value -> Big_int_Z.big_int -> value
+
+  val set_vector_elem : order -> value -> Big_int_Z.big_int -> value -> value
 
   val set_unknown_elem : value -> value -> value
 
@@ -194,9 +200,9 @@ module Dom :
     val match_cond : Tannot.t pat -> value -> value
    end
 
-  val read_place : value place -> value -> value
+  val read_place : order -> value place -> value -> value
 
-  val update_place : value place -> value -> value -> value
+  val update_place : order -> value place -> value -> value -> value
 
   val destructure_assignment :
     value destructure -> value -> (value place * value) list

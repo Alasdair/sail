@@ -131,7 +131,9 @@ Inductive zexp_aux {V : Type} {R : Set} {S : Type} {A : Set} : Type :=
 | Z_try_handlers : zexp → S * R → zexp_aux
 | Z_exit : zexp → zexp_aux
 | Z_assert : zexp → exp A → zexp_aux
-| Z_assert_message : zexp → R → zexp_aux
+(* The message of an assertion, which is only evaluated when the condition [R] is
+   false. If the condition might also be true, holds the state for when it was. *)
+| Z_assert_message : zexp → option S → R → zexp_aux
 | Z_pair_1 : zexp → pair_case → exp A → zexp_aux
 | Z_pair_2 : zexp → pair_case → R → zexp_aux
 | Z_list : zexp → list_case → list R → list (exp A) → zexp_aux
@@ -362,7 +364,7 @@ Module Residual (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
 
       [this] is [None] when evaluation has diverged, i.e. no execution gets
       past the expression, because every one of them has thrown an exception,
-      returned from the enclosing function, or exited.
+      returned from the enclosing function, exited, or failed an assertion.
       Nothing after a diverged expression is evaluated. An expression for
       which only some executions escape has a [this] value describing the
       rest, and the ones that escaped are recorded in the [state]. *)
@@ -530,6 +532,10 @@ Module Residual (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
         in
         ({| this := this'; eff := eff (fst x) || eff (fst y) |}, b)
     end.
+
+  (** An assertion that always fails. No execution gets past it. *)
+  Definition mk_assert_failed (ann : annot Tannot.t) (x : t) (msg : t) : t :=
+    ({| this := ⊥; eff := true |}, B.mk_assert ann (snd x) (snd msg)).
 
   Definition mk_ref (ann : annot Tannot.t) (id : Ast.id) :=
     ({| this := Some (L.mk_ref (Aux.unwrap id)); eff := false |}, B.mk_ref ann id).
@@ -937,10 +943,10 @@ Module Residual (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
       place replaced, and store it back. A place with no known root is a
       dereference of an unknown register reference, which could have written
       to any register. *)
-  Definition assign_place (σ : state) (pv : place L.t * L.t) : state :=
+  Definition assign_place (ord : order) (σ : state) (pv : place L.t * L.t) : state :=
     let '(p, x) := pv in
     match L.place_root p with
-    | Some id => assign_id id (L.update_place p x (state_lookup σ id)) σ
+    | Some id => assign_id id (L.update_place ord p x (state_lookup σ id)) σ
     | None => set_registers (IdMap.map (fun _ => L.top) (registers σ)) σ
     end.
 
@@ -954,8 +960,9 @@ Module Residual (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
       unknown. *)
   Definition assign (zl : zlexp Tannot.t) (rs : list t) (exp : t) (σ : state) : state :=
     let v := match this (fst exp) with Some v => v | None => L.top end in
+    let 'LZ_aux _ annot := zl in
     match Destructure.zlexp_to_destructure (subexp_values rs) zl with
-    | (Some d, _) => List.fold_left assign_place (L.destructure_assignment d v) σ
+    | (Some d, _) => List.fold_left (assign_place (Tannot.get_order (snd annot))) (L.destructure_assignment d v) σ
     | (None, _) => σ
     end.
 End Residual.
@@ -976,6 +983,9 @@ Module Make (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
       (* What might be evaluated next, for deciding whether it is worth
          evaluating separately. *)
       q_arms : list (exp Tannot.t);
+      (* If this is set, an assertion with this message has failed. This is
+         just so it can be reported, and the answer makes no difference. *)
+      q_assert : option R.value;
     }.
 
   (** The partial evaluator monad. Variable state is tracked in
@@ -984,7 +994,10 @@ Module Make (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
   Definition M (A : Type) : Type := Monad.t question R.value function_return Empty_set A.
 
   Definition ask (σ : R.state) (cond : R.value) (arms : list (exp Tannot.t)) : M branch :=
-    Monad.Branch {| q_path := R.path σ; q_cond := cond; q_arms := arms |} pure.
+    Monad.Branch {| q_path := R.path σ; q_cond := cond; q_arms := arms; q_assert := None |} pure.
+
+  Definition report_failure (σ : R.state) (cond : R.value) (msg : R.value) : M unit :=
+    Monad.Branch {| q_path := R.path σ; q_cond := cond; q_arms := []; q_assert := Some msg |} (fun _ => pure tt).
 
   Definition t := zexp (IdMap.t (option L.t)) R.t R.state Tannot.t.
 
@@ -1105,7 +1118,7 @@ Module Make (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
     | Z_if_cond parent _ _
     | Z_match_head parent _ _ _
     | Z_struct_update_base parent _ _ => Some (parent, [])
-    | Z_assert_message parent r
+    | Z_assert_message parent None r
     | Z_pair_2 parent _ r => Some (parent, [r])
     | Z_list parent _ rs _
     | Z_app parent _ rs _
@@ -1116,6 +1129,7 @@ Module Make (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
     | Z_var_right parent _ rs _ => Some (parent, List.rev rs)
     | Z_struct parent _ rs _ _ => Some (parent, List.map snd rs)
     | Z_struct_update parent _ base rs _ _ => Some (parent, List.map snd rs ++ [base])
+    | Z_assert_message _ (Some _) _
     | Z_inline _
     | Z_try _ _
     | Z_try_handlers _ _
@@ -1181,12 +1195,27 @@ Module Make (Tannot : TypeAnnot.S) (B : BUILDER Tannot) (L : SAIL_VALUE).
         pure (parent, σ, inr (R.mk_exit annot focus))
 
     | Z_assert parent msg =>
-        if R.is_true σ (fst focus) then
-          pure (parent, σ, inr (R.mk_literal annot (L_aux L_unit (fst annot))))
+        (* Keep the condition in the residual, as it might have side effects *)
+        let passed σ :=
+          pure (parent, σ, inr (R.mk_block annot [R.mk_literal annot (L_aux L_unit (fst annot)); focus]))
+        in
+        let failed σ_p σ := pure (Z_aux (Z_assert_message parent σ_p focus) annot, σ, inl msg) in
+        if R.is_true σ (fst focus) then passed σ
+        else if R.is_false σ (fst focus) then failed None σ
         else
-          pure (Z_aux (Z_assert_message parent focus) annot, σ, inl msg)
-    | Z_assert_message parent b =>
-        pure (parent, σ, inr (R.mk_assert annot b focus))
+          b ← ask σ (fst focus) [msg];
+          match b with
+          | Take_true => passed (R.assume (fst focus) σ)
+          | Take_false => failed None (R.assume_not (fst focus) σ)
+          | Explore_both => failed (Some (R.assume (fst focus) σ)) (R.assume_not (fst focus) σ)
+          end
+    | Z_assert_message parent None b =>
+        _ ← report_failure σ (fst b) (fst focus);
+        pure (parent, σ, inr (R.mk_assert_failed annot b focus))
+    | Z_assert_message parent (Some σ_p) b =>
+        (* Only the executions which pass the assertion continue, but evaluating
+           the message could have thrown an exception, or returned. *)
+        pure (parent, fst (R.join (σ_p, true) (R.dead σ)), inr (R.mk_assert annot b focus))
 
     | Z_pair_1 parent γ y =>
         pure (Z_aux (Z_pair_2 parent γ focus) annot, σ, inl y)

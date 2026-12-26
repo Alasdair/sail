@@ -1,0 +1,21 @@
+:partial one_side()
+:run
+:partial ok()
+:run
+:partial unknown()
+:run
+:partial uncaught()
+:run
+:partial always()
+:run
+:partial in_call()
+:run
+:partial message_effect()
+:run
+:partial message_throw()
+:run
+:partial message_return()
+:run
+:partial condition_effect()
+:run
+:quit

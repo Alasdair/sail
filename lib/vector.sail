@@ -225,6 +225,7 @@ val bitvector_access = pure {
 } : forall ('n : Int) ('m : Int), 0 <= 'm < 'n . (bits('n), int('m)) -> bit
 $endif
 
+$ifdef _DEFAULT_DEC
 val plain_vector_access = pure {
   ocaml: "access_list",
   interpreter: "access",
@@ -232,7 +233,17 @@ val plain_vector_access = pure {
   coq: "vec_access_dec",
   lean: "GetElem?.getElem!",
   _: "vector_access"
-} : forall ('n : Int) ('m : Int) ('a : Type), 0 <= 'm < 'n. (vector('n, dec, 'a), int('m)) -> 'a
+} : forall ('n : Int) ('m : Int) ('a : Type), 0 <= 'm < 'n. (vector('n, 'a), int('m)) -> 'a
+$else
+val plain_vector_access = pure {
+  ocaml: "access_list",
+  interpreter: "access_inc",
+  lem: "access_list_dec",
+  coq: "vec_access_dec",
+  lean: "GetElem?.getElem!",
+  _: "vector_access"
+} : forall ('n : Int) ('m : Int) ('a : Type), 0 <= 'm < 'n. (vector('n, 'a), int('m)) -> 'a
+$endif
 
 overload vector_access = {bitvector_access, plain_vector_access}
 
@@ -256,6 +267,7 @@ val bitvector_update = pure {
 } : forall 'n 'm, 0 <= 'm < 'n. (bits('n), int('m), bit) -> bits('n)
 $endif
 
+$ifdef _DEFAULT_DEC
 val plain_vector_update = pure {
   ocaml: "update_list",
   interpreter: "update",
@@ -263,7 +275,17 @@ val plain_vector_update = pure {
   coq: "vec_update_dec",
   lean: "vectorUpdate",
   _: "vector_update"
-} : forall 'n 'm ('a : Type), 0 <= 'm < 'n. (vector('n, dec, 'a), int('m), 'a) -> vector('n, dec, 'a)
+} : forall 'n 'm ('a : Type), 0 <= 'm < 'n. (vector('n, 'a), int('m), 'a) -> vector('n, 'a)
+$else
+val plain_vector_update = pure {
+  ocaml: "update_list",
+  interpreter: "update_inc",
+  lem: "update_list_dec",
+  coq: "vec_update_dec",
+  lean: "vectorUpdate",
+  _: "vector_update"
+} : forall 'n 'm ('a : Type), 0 <= 'm < 'n. (vector('n, 'a), int('m), 'a) -> vector('n, 'a)
+$endif
 
 overload vector_update = {bitvector_update, plain_vector_update}
 

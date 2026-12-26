@@ -44,7 +44,7 @@ type ('v, 'r, 's, 'a) zexp_aux =
 | Z_try_handlers of ('v, 'r, 's, 'a) zexp * ('s * 'r)
 | Z_exit of ('v, 'r, 's, 'a) zexp
 | Z_assert of ('v, 'r, 's, 'a) zexp * 'a exp
-| Z_assert_message of ('v, 'r, 's, 'a) zexp * 'r
+| Z_assert_message of ('v, 'r, 's, 'a) zexp * 's option * 'r
 | Z_pair_1 of ('v, 'r, 's, 'a) zexp * pair_case * 'a exp
 | Z_pair_2 of ('v, 'r, 's, 'a) zexp * pair_case * 'r
 | Z_list of ('v, 'r, 's, 'a) zexp * list_case * 'r list * 'a exp list
@@ -283,6 +283,8 @@ module Residual :
 
   val mk_pair : Tannot.t annot -> pair_case -> t -> t -> value * B.t
 
+  val mk_assert_failed : Tannot.t annot -> t -> t -> t
+
   val mk_ref : Tannot.t annot -> id -> value * B.t
 
   val mk_return : Tannot.t annot -> t -> value * B.t
@@ -374,7 +376,7 @@ module Residual :
 
   val subexp_values : t list -> L.t list
 
-  val assign_place : state -> (L.t place * L.t) -> state
+  val assign_place : order -> state -> (L.t place * L.t) -> state
 
   val assign : Tannot.t zlexp -> t list -> t -> state -> state
  end
@@ -528,6 +530,8 @@ module Make :
 
     val mk_pair : Tannot.t annot -> pair_case -> t -> t -> value * B.t
 
+    val mk_assert_failed : Tannot.t annot -> t -> t -> t
+
     val mk_ref : Tannot.t annot -> id -> value * B.t
 
     val mk_return : Tannot.t annot -> t -> value * B.t
@@ -620,7 +624,7 @@ module Make :
 
     val subexp_values : t list -> L.t list
 
-    val assign_place : state -> (L.t place * L.t) -> state
+    val assign_place : order -> state -> (L.t place * L.t) -> state
 
     val assign : Tannot.t zlexp -> t list -> t -> state -> state
    end
@@ -639,7 +643,7 @@ module Make :
     (R.value -> R.state -> 'a1) -> function_return -> 'a1
 
   type question = { q_path : L.cond; q_cond : R.value;
-                    q_arms : Tannot.t exp list }
+                    q_arms : Tannot.t exp list; q_assert : R.value option }
 
   val q_path : question -> L.cond
 
@@ -647,9 +651,13 @@ module Make :
 
   val q_arms : question -> Tannot.t exp list
 
+  val q_assert : question -> R.value option
+
   type 'a coq_M = (question, R.value, function_return, coq_Empty_set, 'a) t
 
   val ask : R.state -> R.value -> Tannot.t exp list -> branch coq_M
+
+  val report_failure : R.state -> R.value -> R.value -> unit coq_M
 
   type t = (L.t option IdMap.t, R.t, R.state, Tannot.t) zexp
 

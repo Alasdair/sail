@@ -248,7 +248,7 @@ module type SAIL_VALUE =
 
   val destructure_assignment : t destructure -> t -> (t place * t) list
 
-  val update_place : t place -> t -> t -> t
+  val update_place : order -> t place -> t -> t -> t
 
   val place_root : t place -> id option
 

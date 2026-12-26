@@ -80,6 +80,9 @@ End Types.
 
 - [get_split]. See [vector_concat_split].
 
+- [get_order]. Whether vectors are indexed in increasing or decreasing
+  order.
+
 - [is_bitvector]. The bitvector syntax in Sail is overloaded between
   bitvectors and generic vectors, so we use the typing information to
   distinguish the two.
@@ -104,6 +107,8 @@ Module Type S.
   Parameter get_id_type : t → id → id_type.
 
   Parameter get_split : t → vector_concat_split.
+
+  Parameter get_order : t → order.
 
   Parameter is_bitvector : t → bool.
 

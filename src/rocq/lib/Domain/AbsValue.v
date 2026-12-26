@@ -1954,34 +1954,46 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
     | None => V_top
     end.
 
-  (** Read / set element at (Sail-level) index [i] of a [V_vector]. We
-      follow the [dec] convention used by [access] / [update_list] in
-      [Sail_lib]: a vector of length [N] stores list position [N - 1 - i]
-      when the source writes [v[i]]. (Sail's default [Order dec] covers
-      nearly all real code; [inc]-ordered models would be off-by-mirror
-      — fix the storage convention once we plumb the order into the
-      annotation.) *)
-  Definition get_vector_elem (xs : value) (i : Z) : value :=
+  (** The position of index [i] counting from the last (least significant)
+      element of a vector of length [len], which has index 0 in decreasing
+      order. *)
+  Definition index_from_last (ord : Ast.order) (len i : Z) : Z :=
+    match ord with
+    | Ast.Ord_aux Ast.Ord_inc _ => len - 1 - i
+    | Ast.Ord_aux Ast.Ord_dec _ => i
+    end.
+
+  (** Set the bits <<n .. m>> of a [V_bitvector] to [new], where [n] is the
+      index of the most significant. *)
+  Definition set_vector_range (ord : Ast.order) (base : value) (n m : Z) (new : value) : value :=
+    match concrete_bv_length base with
+    | Some len => set_bv_range base (index_from_last ord len n) (index_from_last ord len m) new
+    | None => V_top
+    end.
+
+  (** Read / set the element at (Sail-level) index [i] of a vector. The list in
+      a [V_vector] starts with the first element as written in a literal,
+      whatever the order. *)
+  Definition get_vector_elem (ord : Ast.order) (xs : value) (i : Z) : value :=
     match xs with
     | V_vector vs =>
         let n := Z.of_nat (length vs) in
         if andb (Z.leb 0 i) (Z.ltb i n) then
-          match nth_error vs (Z.to_nat (n - 1 - i)) with Some x => x | None => V_top end
+          match nth_error vs (Z.to_nat (n - 1 - index_from_last ord n i)) with Some x => x | None => V_top end
         else V_top
     | _ => V_top
     end.
 
-  Definition set_vector_elem (xs : value) (i : Z) (v : value) : value :=
+  Definition set_vector_elem (ord : Ast.order) (xs : value) (i : Z) (v : value) : value :=
     match xs with
     | V_vector vs =>
         let n := Z.of_nat (length vs) in
         if andb (Z.leb 0 i) (Z.ltb i n) then
-          V_vector (vector_update vs (Z.to_nat (n - 1 - i)) v)
+          V_vector (vector_update vs (Z.to_nat (n - 1 - index_from_last ord n i)) v)
         else V_top
-    (* [bits(N)][i] = bit-valued RHS: forward to [set_bv_range] with
-       [hi = lo = i]. Sail's [bit] is a 1-element bitvector at runtime, so
-       [v] is itself a [V_bitvector]. *)
-    | V_bitvector _ => set_bv_range xs i i v
+    (* Sail's [bit] is a 1-element bitvector at runtime, so [v] is itself a
+       [V_bitvector]. *)
+    | V_bitvector _ => set_vector_range ord xs i i v
     | _ => V_top
     end.
 
@@ -2268,45 +2280,45 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
       Reads degrade to [V_top]: an absent field or unknown element just
       means uninitialised storage, so a freshly-written nested field
       still produces a recognisable nested value. *)
-  Fixpoint read_place (p : place value) (v : value) : value :=
+  Fixpoint read_place (ord : Ast.order) (p : place value) (v : value) : value :=
     match p with
     | PL_id _ _ => v
     | PL_register _ => v
-    | PL_field p' fld => get_field (read_place p' v) (Aux.unwrap fld)
+    | PL_field p' fld => get_field (read_place ord p' v) (Aux.unwrap fld)
     | PL_vector p' n =>
         match concrete_int n with
-        | Some i => get_vector_elem (read_place p' v) i
+        | Some i => get_vector_elem ord (read_place ord p' v) i
         | None => V_top
         end
     | PL_vector_range _ _ _ => V_top
     end.
 
-  (** <<update_place p x v>> updates the value [v], by replacing the
+  (** <<update_place ord p x v>> updates the value [v], by replacing the
       subvalue at [p] with [x]. If we can't pin down a vector index or
       range bound to a concrete integer, then any of the elements could have
       been written. *)
-  Fixpoint update_place (p : place value) (x : value) (v : value) : value :=
+  Fixpoint update_place (ord : Ast.order) (p : place value) (x : value) (v : value) : value :=
     match p with
     | PL_id _ _ => x
     | PL_register _ => x
     | PL_field p' fld =>
-        update_place p' (set_field (read_place p' v) (Aux.unwrap fld) x) v
+        update_place ord p' (set_field (read_place ord p' v) (Aux.unwrap fld) x) v
     | PL_vector p' n =>
         match concrete_int n with
-        | Some i => update_place p' (set_vector_elem (read_place p' v) i x) v
-        | None => update_place p' (set_unknown_elem (read_place p' v) x) v
+        | Some i => update_place ord p' (set_vector_elem ord (read_place ord p' v) i x) v
+        | None => update_place ord p' (set_unknown_elem (read_place ord p' v) x) v
         end
-    | PL_vector_range p' hi lo =>
-        match concrete_int hi, concrete_int lo with
-        | Some h, Some l => update_place p' (set_bv_range (read_place p' v) h l x) v
+    | PL_vector_range p' n m =>
+        match concrete_int n, concrete_int m with
+        | Some n, Some m => update_place ord p' (set_vector_range ord (read_place ord p' v) n m x) v
         | _, _ =>
             let base :=
-              match read_place p' v with
+              match read_place ord p' v with
               | V_bitvector bv => forget_bits bv
               | _ => V_top
               end
             in
-            update_place p' base v
+            update_place ord p' base v
         end
     end.
 

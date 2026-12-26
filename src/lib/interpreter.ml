@@ -288,6 +288,11 @@ module Semantics = Extraction.Semantics.Make (struct
         | _ -> No_split
       )
 
+  let get_order tannot =
+    let default_order = Ord_aux (Ord_dec, Parse_ast.Unknown) in
+    if Type_check.is_empty_tannot tannot then default_order
+    else Option.value ~default:default_order Type_check.(Env.get_default_order_opt (env_of_tannot tannot))
+
   let is_bitvector tannot = is_bitvector_typ (Type_check.typ_of_tannot tannot)
 
   let annotate l attr tannot = Type_check.map_uannot (add_attribute l attr None) tannot

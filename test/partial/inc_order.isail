@@ -1,0 +1,25 @@
+:partial bit_write()
+:run
+:partial range_write()
+:run
+:partial field_write()
+:run
+:partial vec_write()
+:run
+:partial nested_write()
+:run
+:partial nested_other()
+:run
+:partial nested_bit()
+:run
+:partial local_write()
+:run
+:partial ref_write()
+:run
+:partial concat_write()
+:run
+:partial pat_concat()
+:run
+:partial unknown_index()
+:run
+:quit
