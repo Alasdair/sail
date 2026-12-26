@@ -1,0 +1,34 @@
+Path 1: does not finish normally
+  when zv2
+  Note: Assertion failed: "assert.sail:22.20-22.21"
+Path 2: 4
+  when (not zv2)
+Path 1: 1
+Path 1: 1
+  when zv7
+Path 2: does not finish normally
+  when (not zv7)
+  Note: Assertion failed: "assert.sail:37.16-37.17"
+Path 1: does not finish normally
+  when zv10
+  Note: Assertion failed: "assert.sail:46.24-46.25"
+Path 2: 1
+  when (not zv10)
+Path 1: does not finish normally
+  Note: Assertion failed: "bad"
+Path 1: does not finish normally
+  when zv15
+  Note: Assertion failed: "bad"
+Path 2: 7
+  when (not zv15)
+Path 1: 0
+  when zv18
+Path 2: does not finish normally
+  when (not zv18)
+  Note: Assertion failed: "message"
+Path 1: (0, 5)
+  when zv21
+Path 2: (6, 5)
+  when (not zv21)
+Path 1: 3
+Path 1: 8

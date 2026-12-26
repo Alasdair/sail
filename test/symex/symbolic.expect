@@ -1,0 +1,35 @@
+Path 1: #xff
+  when (= (bvadd zv0 #x01) #x00)
+Path 2: (bvadd zv0 #x01)
+  when (not (= (bvadd zv0 #x01) #x00))
+Path 1: 11
+  when (= ((_ extract 0 0) zv2) #b1)
+Path 2: 0
+  when (not (= ((_ extract 0 0) zv2) #b1))
+Path 1: 0
+  when (bvslt ((_ zero_extend 1) zv5) ((_ zero_extend 1) zv4))
+Path 2: 0
+  when (not (bvslt ((_ zero_extend 1) zv5) ((_ zero_extend 1) zv4)))
+Path 1: ()
+  when (bvslt (bvadd ((_ zero_extend 2) zv6) ((_ zero_extend 2) zv7)) #b0100101100)
+Path 2: does not finish normally
+  when (not (bvslt (bvadd ((_ zero_extend 2) zv6) ((_ zero_extend 2) zv7)) #b0100101100))
+  Note: Assertion failed: "sum"
+Path 1: (bvadd #b001100100 ((_ zero_extend 3) ((_ extract 5 0) zv8)))
+  when (= ((_ extract 7 6) zv8) #b00)
+Path 2: ((_ zero_extend 1) ((_ extract 2 0) zv8))
+  when (and (not (= ((_ extract 7 6) zv8) #b00)) (and (= ((_ extract 7 6) zv8) #b01) (= ((_ extract 5 3) zv8) #b000)))
+Path 3: -1
+  when (and (not (= ((_ extract 7 6) zv8) #b00)) (or (and (= ((_ extract 7 6) zv8) #b01) (not (= ((_ extract 5 3) zv8) #b000))) (not (= ((_ extract 7 6) zv8) #b01))))
+Path 1: 2
+  when (and (bvult zv12 #b11) (= zv12 #b01))
+Path 2: 3
+  when (and (bvult zv12 #b11) (and (or (= zv12 #b00) (= zv12 #b10)) (= zv12 #b10)))
+Path 3: 4
+  when (and (bvult zv12 #b11) (and (or (= zv12 #b00) (= zv12 #b10)) (or (= zv12 #b00) (= zv12 #b01))))
+Path 1: (bvand zv15 zv13)
+  when zv16
+Path 2: #x00
+  when (not zv16)
+Path 1: (bvor (bvand #x00 (bvnot (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv19) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv19)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv19))))))) (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv19) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv19)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv19))))))
+  when (and (bvsle #x0 zv19) (bvsle zv19 #x7))

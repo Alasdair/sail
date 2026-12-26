@@ -1,0 +1,78 @@
+Path 1: 1
+  when zv2
+Path 2: 2
+  when (not zv2)
+Path 1: 5
+  when zv5
+Path 2: 6
+  when (not zv5)
+Path 1: 1
+  when zv8
+Path 2: 7
+  when (not zv8)
+Path 1: 1
+Path 1: 3
+  when zv13
+Path 2: 4
+  when (not zv13)
+Path 1: does not finish normally
+  when zv16
+Path 2: 2
+  when (not zv16)
+Path 1: 1
+  when zv19
+Path 2: 9
+  when (not zv19)
+Path 1: 0
+Path 1: 1
+  when zv24
+Path 2: 2
+  when (not zv24)
+Path 1: 1
+  when zv27
+Path 2: 2
+  when (not zv27)
+Path 1: 1
+  when zv30
+Path 2: 2
+  when (not zv30)
+Path 1: 0
+  when zv33
+Path 2: 1
+  when (and (not zv33) zv34)
+Path 3: 2
+  when (and (not zv33) (and (not zv34) zv35))
+Path 4: 3
+  when (and (not zv33) (and (not zv34) (and (not zv35) zv36)))
+Path 5: 10
+  when (and (not zv33) (and (not zv34) (and (not zv35) (not zv36))))
+Path 1: 1
+  when zv39
+Path 2: 2
+  when (not zv39)
+Path 1: 1
+  when zv42
+Path 2: 5
+  when (not zv42)
+Path 1: (bvor (bvand #x00 (bvnot (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv45) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv45)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv45))))))) (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv45) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv45)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv45))))))
+  when (and (bvsle #x0 zv45) (bvsle zv45 #x7))
+Path 1: 1
+  when zv48
+Path 2: 2
+  when (and (not zv48) zv49)
+Path 3: 3
+  when (and (not zv48) (not zv49))
+Path 1: does not finish normally
+  when zv52
+Path 2: 7
+  when (not zv52)
+Path 1: 1
+  when zv55
+Path 2: 2
+  when (not zv55)
+Path 1: 0
+  when zv58
+Path 2: 1
+  when (not zv58)
+Path 1: (bvor (bvand #x00 (bvnot (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv61) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv61)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv61))))))) (bvshl #x01 (ite (bvslt ((_ sign_extend 3) zv61) #b0000000) #x00 (ite (bvsle #b0001000 ((_ sign_extend 3) zv61)) #x08 ((_ sign_extend 1) ((_ sign_extend 3) zv61))))))
+  when (and (bvsle #x0 zv61) (bvsle zv61 #x7))

@@ -143,6 +143,21 @@ module type PRIMOP_GEN = sig
   val eq_list : Parse_ast.l -> (cval -> cval -> Smt_exp.smt_exp check_writer) -> ctyp -> ctyp -> string check_writer
 end
 
+(** Lowering for terms produced by the verified SMT generators in [src/rocq/lib/Smt]. *)
+module Verified : sig
+  type sort = Bool | Bv of int | Sbv of int
+
+  val sort_of_v : Extraction.SmtExp.sort -> sort
+
+  (** Raised by [lower] when a term contains a variable-width bitvector whose maximum length isn't [lbits]. *)
+  exception Unsupported_sbv of int
+
+  (** [lower ~lbits args exp] returns the sort of [exp] together with its lowering, which is [None] exactly when it is a
+      zero-width bitvector. [args] gives the sort and lowering of each variable. *)
+  val lower :
+    lbits:int -> (sort * Smt_exp.smt_exp option) array -> Extraction.SmtExp.exp -> sort * Smt_exp.smt_exp option
+end
+
 (** We have various options for handling undefined bits for SMT generation, either we can treat them all as zero (which
     is consistent with the default emulator behavior), or generated undefined bits, or have the builtin generator skip
     these functions. *)

@@ -410,6 +410,23 @@ let repl_commands =
         );
     };
     {
+      commands = [":symex"];
+      help = Printf.sprintf "Symbolically execute an expression";
+      arg_help = Some "<expression>";
+      repl_action =
+        (fun _ pos arg rstate ->
+          let exp = Type_check.infer_exp rstate.env (Initial_check.exp_of_string ~inline:pos rstate.ctx arg) in
+          let config = Option.value ~default:(`Assoc []) (snd rstate.state).config in
+          let gstate = Symex.Run.initial_gstate ~typecheck_env:rstate.env ~config ~ast:rstate.ast in
+          Symex.explore gstate exp |> List.iteri (fun n outcome -> Symex.print_outcome (n + 1) outcome);
+          ( match Symex.unsupported_primitives () with
+          | [] -> ()
+          | names -> print_endline ("Unsupported primitives: " ^ String.concat ", " names)
+          );
+          rstate
+        );
+    };
+    {
       commands = [":partial_inline"];
       help = Printf.sprintf "Begin partially evaluating an expression";
       arg_help = Some "<expression>";

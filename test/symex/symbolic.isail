@@ -1,0 +1,9 @@
+:symex add()
+:symex correlated()
+:symex maxi()
+:symex bad_assert()
+:symex do_decode()
+:symex enums()
+:symex structs()
+:symex symidx()
+:quit
