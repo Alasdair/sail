@@ -1740,6 +1740,104 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
 
   Abbreviation α := abst.
 
+  (** ** Conditions
+
+      A condition is either [false], when it can't hold, or else [true] if it
+      might. *)
+  Definition cond : Set := bool.
+
+  Definition always : cond := true.
+
+  Definition both : cond → cond → cond := andb.
+
+  Definition either : cond → cond → cond := orb.
+
+  Definition test (v : value) : cond * cond := (negb (is_false v), negb (is_true v)).
+
+  Definition restrict (p : cond) (x : value) : value := if p then x else ⊥.
+
+  Definition join_on (p : cond) (x : value) (q : cond) (y : value) : value :=
+    match p, q with
+    | true, true => join x y
+    | true, false => x
+    | false, true => y
+    | false, false => ⊥
+    end.
+
+  (** Nothing in this domain is symbolic. *)
+  Definition env : Type := unit.
+
+  Definition holds (_ : env) (p : cond) : Prop := p = true.
+
+  Definition γ (_ : env) (x : value) (a : Ast.value) : Prop := le (abst a) x.
+
+  Lemma le_refl : ∀ x, le x x.
+  Proof. intros x. apply le_join_def. symmetry. apply join_idemp. Qed.
+
+  Lemma le_trans : ∀ x y z, le x y → le y z → le x z.
+  Proof.
+    intros x y z. rewrite !le_join_def. intros XY YZ.
+    rewrite YZ, join_assoc, <- XY. reflexivity.
+  Qed.
+
+  Lemma le_join_l : ∀ x y, le x (join x y).
+  Proof. intros x y. apply le_join_def. rewrite join_assoc, join_idemp. reflexivity. Qed.
+
+  Lemma le_join_r : ∀ x y, le y (join x y).
+  Proof. intros x y. rewrite join_comm. apply le_join_l. Qed.
+
+  Lemma γ_abst : ∀ ρ a, γ ρ (abst a) a.
+  Proof. intros ρ a. apply le_refl. Qed.
+
+  Lemma γ_mono : ∀ ρ x y a, le x y → γ ρ x a → γ ρ y a.
+  Proof. intros ρ x y a XY H. exact (le_trans _ _ _ H XY). Qed.
+
+  Lemma γ_bot : ∀ ρ a, ¬ γ ρ ⊥ a.
+  Proof. intros ρ a. destruct a; exact id. Qed.
+
+  Lemma holds_always : ∀ ρ, holds ρ always.
+  Proof. reflexivity. Qed.
+
+  Lemma holds_both : ∀ ρ p q, holds ρ (both p q) ↔ holds ρ p ∧ holds ρ q.
+  Proof. intros ρ. exact andb_true_iff. Qed.
+
+  Lemma holds_either : ∀ ρ p q, holds ρ (either p q) ↔ holds ρ p ∨ holds ρ q.
+  Proof. intros ρ. exact orb_true_iff. Qed.
+
+  Lemma test_may_be_true : ∀ ρ v, γ ρ v (Ast.V_bool true) → holds ρ (fst (test v)).
+  Proof. intros ρ v. destruct v as [| | | | | [|] | | | | | | | | |]; easy. Qed.
+
+  Lemma test_may_be_false : ∀ ρ v, γ ρ v (Ast.V_bool false) → holds ρ (snd (test v)).
+  Proof. intros ρ v. destruct v as [| | | | | [|] | | | | | | | | |]; easy. Qed.
+
+  Lemma test_true : ∀ ρ, ¬ holds ρ (snd (test (abst (Ast.V_bool true)))).
+  Proof. easy. Qed.
+
+  Lemma test_false : ∀ ρ, ¬ holds ρ (fst (test (abst (Ast.V_bool false)))).
+  Proof. easy. Qed.
+
+  Lemma restrict_spec : ∀ ρ p x a, γ ρ (restrict p x) a ↔ holds ρ p ∧ γ ρ x a.
+  Proof.
+    intros ρ p x a. unfold holds. destruct p; cbn.
+    - split; [ intros H; split; [ reflexivity | exact H ] | intros [_ H]; exact H ].
+    - split; [ intros H; destruct (γ_bot ρ a H) | intros [H _]; discriminate ].
+  Qed.
+
+  Lemma join_on_l : ∀ ρ p x q y a, holds ρ p → γ ρ x a → γ ρ (join_on p x q y) a.
+  Proof.
+    intros ρ p x q y a P H. unfold holds in P. subst p. destruct q; cbn; [| exact H ].
+    exact (le_trans _ _ _ H (le_join_l x y)).
+  Qed.
+
+  Lemma join_on_r : ∀ ρ p x q y a, holds ρ q → γ ρ y a → γ ρ (join_on p x q y) a.
+  Proof.
+    intros ρ p x q y a Q H. unfold holds in Q. subst q. destruct p; cbn; [| exact H ].
+    exact (le_trans _ _ _ H (le_join_r x y)).
+  Qed.
+
+  Lemma restrict_le : ∀ p x, le (restrict p x) x.
+  Proof. intros p x. destruct p; [ apply le_refl | exact I ]. Qed.
+
   Definition of_lit (l : Ast.lit) : value := α (ValueType.value_of_lit l).
 
   Definition lookup_field (r : value) (name : Ast.id_aux) : value :=
@@ -1947,10 +2045,10 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
         [simple_match] (matched with no bindings), which is the same stub
         behaviour we had before. Matching against [V_top] binds every
         variable in the pattern to [V_top], and never rules out the arm. *)
-    Fixpoint pattern_match (p : Ast.pat Tannot.t) (v : value) {struct p} : match_result value :=
+    Fixpoint match_value (p : Ast.pat Tannot.t) (v : value) {struct p} : match_result value :=
       let 'Ast.P_aux aux _ := p in
       let match_unknown (ps : list (Ast.pat Tannot.t)) :=
-        List.fold_left (fun acc p => acc ⋈ pattern_match p V_top) ps (simple_match value)
+        List.fold_left (fun acc p => acc ⋈ match_value p V_top) ps (simple_match value)
       in
       match aux with
       | Ast.P_lit lit => pattern_match_literal lit v
@@ -1973,10 +2071,10 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
               end
           | _ => add_match id (Complete v) (simple_match value)
           end
-      | Ast.P_typ _ p' => pattern_match p' v
-      | Ast.P_var p' _ => pattern_match p' v
+      | Ast.P_typ _ p' => match_value p' v
+      | Ast.P_var p' _ => match_value p' v
       | Ast.P_as p' id =>
-          add_match id (Complete v) (pattern_match p' v)
+          add_match id (Complete v) (match_value p' v)
       | Ast.P_tuple ps =>
           match v with
           | V_unit =>
@@ -1988,7 +2086,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                           let '(r, vs) := acc in
                           match vs with
                           | [] => (Unmatched, [])
-                          | v :: rest => (r ⋈ pattern_match p v, rest)
+                          | v :: rest => (r ⋈ match_value p v, rest)
                           end)
                        ps (simple_match value, vs))
               else
@@ -2008,7 +2106,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                                 let '(r, vs) := acc in
                                 match vs with
                                 | [] => (Unmatched, [])
-                                | v :: rest => (r ⋈ pattern_match p v, rest)
+                                | v :: rest => (r ⋈ match_value p v, rest)
                                 end)
                              ps (simple_match value, vs))
                     in
@@ -2035,10 +2133,10 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                   let '(field, fpat) := fp in
                   match m !! Aux.unwrap field with
                   | None => Unmatched
-                  | Some fv => acc ⋈ pattern_match fpat fv
+                  | Some fv => acc ⋈ match_value fpat fv
                   end)
                 field_pats (simple_match value)
-          | V_top => List.fold_left (fun acc (fp : Ast.id * Ast.pat Tannot.t) => acc ⋈ pattern_match (snd fp) V_top) field_pats (simple_match value)
+          | V_top => List.fold_left (fun acc (fp : Ast.id * Ast.pat Tannot.t) => acc ⋈ match_value (snd fp) V_top) field_pats (simple_match value)
           | _ => Unmatched
           end
       | Ast.P_vector_concat ps =>
@@ -2070,7 +2168,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                            let piece :=
                              V_bitvector (Dbv.slice bv (N.of_nat off') (N.of_nat s))
                            in
-                           (prev ⋈ pattern_match p piece, off')
+                           (prev ⋈ match_value p piece, off')
                        | TypeAnnot.Types.No_split => (Unmatched, off)
                        end)
                      ps (simple_match value, total))
@@ -2088,7 +2186,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                           let '(r, vs) := acc in
                           match vs with
                           | [] => (Unmatched, [])
-                          | v :: rest => (r ⋈ pattern_match p v, rest)
+                          | v :: rest => (r ⋈ match_value p v, rest)
                           end)
                        ps (simple_match value, vs))
               else
@@ -2101,9 +2199,9 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
              and [tail_pat] to the tail. *)
           match v with
           | V_list (h :: t) =>
-              pattern_match head_pat h ⋈ pattern_match tail_pat (V_list t)
+              match_value head_pat h ⋈ match_value tail_pat (V_list t)
           | V_list [] => Unmatched
-          | V_top => maybe (pattern_match head_pat V_top ⋈ pattern_match tail_pat V_top)
+          | V_top => maybe (match_value head_pat V_top ⋈ match_value tail_pat V_top)
           | _ => Unmatched
           end
       | Ast.P_vector_subrange id n m =>
@@ -2127,7 +2225,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                        let piece :=
                          V_bitvector (Dbv.slice bv (N.of_nat off') (N.of_nat 1))
                        in
-                       (prev ⋈ pattern_match p piece, off'))
+                       (prev ⋈ match_value p piece, off'))
                      ps (simple_match value, n))
           | V_vector vs =>
               if Nat.eqb (List.length ps) (List.length vs) then
@@ -2136,7 +2234,7 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
                          let '(prev, vs) := acc in
                          match vs with
                          | [] => (Unmatched, [])
-                         | v :: rest => (prev ⋈ pattern_match p v, rest)
+                         | v :: rest => (prev ⋈ match_value p v, rest)
                          end)
                        ps (simple_match value, vs))
               else Unmatched
@@ -2145,6 +2243,24 @@ Module Dom (DZ : SAIL_INT) (Dbv : SAIL_BITS) (T : SAIL_BITS_INT Dbv DZ) <: SAIL_
           end
       | _ => simple_match value
       end.
+
+    (** What is known about [v] already takes the path into account. *)
+    Definition pattern_match (p : Ast.pat Tannot.t) (_ : cond) (v : value) : match_result value := match_value p v.
+
+    Definition match_cond (p : Ast.pat Tannot.t) (v : value) : value :=
+      match match_value p v with
+      | Matched _ => V_bool true
+      | MaybeMatched _ => V_top
+      | Unmatched => V_bool false
+      end.
+
+    Lemma match_cond_matched : ∀ p path v β,
+      pattern_match p path v = Matched β → le (restrict path (match_cond p v)) (abst (Ast.V_bool true)).
+    Proof. intros p path v β H. unfold match_cond, pattern_match in *. rewrite H. apply restrict_le. Qed.
+
+    Lemma match_cond_unmatched : ∀ p path v,
+      pattern_match p path v = Unmatched → le (restrict path (match_cond p v)) (abst (Ast.V_bool false)).
+    Proof. intros p path v H. unfold match_cond, pattern_match in *. rewrite H. apply restrict_le. Qed.
   End Matching.
 
   (** Read the sub-value at place [p] within the root variable's value

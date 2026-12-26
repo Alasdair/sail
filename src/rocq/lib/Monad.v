@@ -56,6 +56,7 @@ A monad for executing Sail, shared by the concrete interpreter
 The monad is a free monad over the effects that evaluating a Sail
 expression can perform. It is parameterized over:
 
+- [Q], the type of questions about which way to branch.
 - [V], the type of values, e.g. concrete values for the interpreter,
   or abstract values for the partial evaluator.
 - [C], the type returned to the evaluator when a function call
@@ -65,40 +66,51 @@ expression can perform. It is parameterized over:
 
 Not every client uses every effect. The partial evaluator, for
 example, does not use [Read_var] or [Write_var] as it tracks variable
-state itself.
+state itself, and the concrete interpreter never needs to use [Branch].
 *)
 
-Inductive t (V C P A : Type) : Type :=
-| Pure : A → t V C P A
-| Early_return : V → t V C P A
-| Exit : V → t V C P A
-| Exception : V → t V C P A
-| Runtime_type_error : Ast.loc → t V C P A
-| Match_failure : Ast.loc → t V C P A
-| Assertion_failed : string → t V C P A
-| Call : id → list V → (C → t V C P A) → t V C P A
-| Read_var : P → (V → t V C P A) → t V C P A
-| Write_var : P → V → (unit → t V C P A) → t V C P A
-| Get_config : Ast.loc → list string → typ → (V → t V C P A) → t V C P A
-| Get_undefined : Ast.loc → typ → (V → t V C P A) → t V C P A.
+(** How to continue when evaluation reaches a branch that it can't decide.
+A client can resume the same [Branch] more than once, to follow each side
+separately with [Take_true] and [Take_false]. With [Explore_both], both sides
+are evaluated and their results joined. *)
+Inductive branch : Set :=
+| Take_true : branch
+| Take_false : branch
+| Explore_both : branch.
 
-Arguments Pure {_ _ _ _}.
-Arguments Early_return {_ _ _ _}.
-Arguments Exit {_ _ _ _}.
-Arguments Exception {_ _ _ _}.
-Arguments Runtime_type_error {_ _ _ _}.
-Arguments Match_failure {_ _ _ _}.
-Arguments Assertion_failed {_ _ _ _}.
-Arguments Call {_ _ _ _}.
-Arguments Read_var {_ _ _ _}.
-Arguments Write_var {_ _ _ _}.
-Arguments Get_config {_ _ _ _}.
-Arguments Get_undefined {_ _ _ _}.
+Inductive t (Q V C P A : Type) : Type :=
+| Pure : A → t Q V C P A
+| Early_return : V → t Q V C P A
+| Exit : V → t Q V C P A
+| Exception : V → t Q V C P A
+| Runtime_type_error : Ast.loc → t Q V C P A
+| Match_failure : Ast.loc → t Q V C P A
+| Assertion_failed : string → t Q V C P A
+| Call : id → list V → (C → t Q V C P A) → t Q V C P A
+| Read_var : P → (V → t Q V C P A) → t Q V C P A
+| Write_var : P → V → (unit → t Q V C P A) → t Q V C P A
+| Get_config : Ast.loc → list string → typ → (V → t Q V C P A) → t Q V C P A
+| Get_undefined : Ast.loc → typ → (V → t Q V C P A) → t Q V C P A
+| Branch : Q → (branch → t Q V C P A) → t Q V C P A.
+
+Arguments Pure {_ _ _ _ _}.
+Arguments Early_return {_ _ _ _ _}.
+Arguments Exit {_ _ _ _ _}.
+Arguments Exception {_ _ _ _ _}.
+Arguments Runtime_type_error {_ _ _ _ _}.
+Arguments Match_failure {_ _ _ _ _}.
+Arguments Assertion_failed {_ _ _ _ _}.
+Arguments Call {_ _ _ _ _}.
+Arguments Read_var {_ _ _ _ _}.
+Arguments Write_var {_ _ _ _ _}.
+Arguments Get_config {_ _ _ _ _}.
+Arguments Get_undefined {_ _ _ _ _}.
+Arguments Branch {_ _ _ _ _}.
 
 Section Monad.
-  Context {V C P : Type}.
+  Context {Q V C P : Type}.
 
-  Local Abbreviation M := (t V C P).
+  Local Abbreviation M := (t Q V C P).
 
   Fixpoint bind {A B : Type} (m : M A) (f : A → M B) : M B :=
     match m with
@@ -114,6 +126,7 @@ Section Monad.
     | Write_var r v cont => Write_var r v (fun u => bind (cont u) f)
     | Get_config l key t cont => Get_config l key t (fun v => bind (cont v) f)
     | Get_undefined l t cont => Get_undefined l t (fun v => bind (cont v) f)
+    | Branch q cont => Branch q (fun b => bind (cont b) f)
     end.
 
   Fixpoint fmap {A B : Type} (f : A → B) (m : M A) : M B :=
@@ -130,6 +143,7 @@ Section Monad.
     | Write_var r v cont => Write_var r v (fun u => fmap f (cont u))
     | Get_config l key t cont => Get_config l key t (fun v => fmap f (cont v))
     | Get_undefined l t cont => Get_undefined l t (fun v => fmap f (cont v))
+    | Branch q cont => Branch q (fun b => fmap f (cont b))
     end.
 
   Definition pure {A : Type} (x : A) : M A := Pure x.
@@ -181,6 +195,7 @@ Section Monad.
     | Write_var r v cont => Write_var r v (fun _ => fmap Continue (cont ()))
     | Get_config l key t cont => Get_config l key t (fun v => fmap Continue (cont v))
     | Get_undefined l t cont => Get_undefined l t (fun v => fmap Continue (cont v))
+    | Branch q cont => Branch q (fun b => fmap Continue (cont b))
     end.
 
   Lemma bind_left_id : ∀ (A B : Type) (f : A → M B) (x : A), bind (pure x) f = f x.

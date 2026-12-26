@@ -340,6 +340,62 @@ Module Type SAIL_VALUE.
   Parameter is_true : t → bool.
   Parameter is_false : t → bool.
 
+  (** ** Conditions
+
+      A condition says which executions we are considering, such as those that take
+      one side of a branch. Conditions are a separate type which acts on values
+      using [restrict].
+
+      A condition has no complement, because a domain might not know whether a
+      boolean is true. Instead, [test] gives a condition for when it may be true,
+      and another for when it may be false which may overlap. *)
+  Parameter cond : Set.
+
+  (** The condition that is always true. *)
+  Parameter always : cond.
+
+  Parameter both : cond → cond → cond.
+  Parameter either : cond → cond → cond.
+
+  (** <<test v>> gives the conditions for the boolean [v] to be true, and for
+      it to be false. *)
+  Parameter test : t → cond * cond.
+
+  (** <<restrict p x>> is [x], assuming that [p] holds. *)
+  Parameter restrict : cond → t → t.
+
+  (** <<join_on p x q y>> joins values from two paths, where [x] only needs to
+      be right when [p] holds, and [y] when [q] does. The result only needs to
+      be right when either of them holds, so if [x] and [y] are the same then it
+      can be [x]. *)
+  Parameter join_on : cond → t → cond → t → t.
+
+  (** The meaning of values and conditions. An [env] gives a value to anything
+      symbolic in the domain, and <<γ ρ x a>> says that [a] is one of the
+      concrete values described by [x]. *)
+  Parameter env : Type.
+  Parameter holds : env → cond → Prop.
+  Parameter γ : env → t → Ast.value → Prop.
+
+  Parameter γ_abst : ∀ ρ a, γ ρ (abst a) a.
+  Parameter γ_mono : ∀ ρ x y a, le x y → γ ρ x a → γ ρ y a.
+
+  Parameter holds_always : ∀ ρ, holds ρ always.
+  Parameter holds_both : ∀ ρ p q, holds ρ (both p q) ↔ holds ρ p ∧ holds ρ q.
+  Parameter holds_either : ∀ ρ p q, holds ρ (either p q) ↔ holds ρ p ∨ holds ρ q.
+
+  (** We can't miss any executions, but [test] only has to be exact when the
+      value is known. *)
+  Parameter test_may_be_true : ∀ ρ v, γ ρ v (Ast.V_bool true) → holds ρ (fst (test v)).
+  Parameter test_may_be_false : ∀ ρ v, γ ρ v (Ast.V_bool false) → holds ρ (snd (test v)).
+  Parameter test_true : ∀ ρ, ¬ holds ρ (snd (test (abst (Ast.V_bool true)))).
+  Parameter test_false : ∀ ρ, ¬ holds ρ (fst (test (abst (Ast.V_bool false)))).
+
+  Parameter restrict_spec : ∀ ρ p x a, γ ρ (restrict p x) a ↔ holds ρ p ∧ γ ρ x a.
+
+  Parameter join_on_l : ∀ ρ p x q y a, holds ρ p → γ ρ x a → γ ρ (join_on p x q y) a.
+  Parameter join_on_r : ∀ ρ p x q y a, holds ρ q → γ ρ y a → γ ρ (join_on p x q y) a.
+
   Parameter of_lit : Ast.lit → t.
 
   Parameter mk_unit : unit → t.
@@ -363,7 +419,16 @@ Module Type SAIL_VALUE.
   Parameter lookup_field : t → Ast.id_aux → t.
 
   Module Matching (Tannot : TypeAnnot.S).
-    Parameter pattern_match : Ast.pat Tannot.t → t → PatternMatch.match_result t.
+    (** <<pattern_match p path v>> matches [v] against [p], where the result only
+        needs to be right when [path] holds. *)
+    Parameter pattern_match : Ast.pat Tannot.t → cond → t → PatternMatch.match_result t.
+
+    (** Whether the pattern matches, as a boolean value. *)
+    Parameter match_cond : Ast.pat Tannot.t → t → t.
+    Parameter match_cond_matched : ∀ p path v β,
+      pattern_match p path v = PatternMatch.Matched β → le (restrict path (match_cond p v)) (abst (Ast.V_bool true)).
+    Parameter match_cond_unmatched : ∀ p path v,
+      pattern_match p path v = PatternMatch.Unmatched → le (restrict path (match_cond p v)) (abst (Ast.V_bool false)).
   End Matching.
 
   (** Take a destructuring assignment and a value, and return a list

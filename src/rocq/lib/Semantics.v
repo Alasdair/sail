@@ -99,7 +99,7 @@ Inductive destructure : Set :=
 Set Elimination Schemes.
 
 (** The interpreter monad, specialised to concrete values. *)
-Definition t (A : Type) : Type := Monad.t value return_value place A.
+Definition t (A : Type) : Type := Monad.t Empty_set value return_value place A.
 
 Inductive evaluated (a : Set) : Set :=
 | Evaluated : a → evaluated a

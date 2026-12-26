@@ -127,6 +127,22 @@ module Dom :
 
   val abst : Ast.value -> value
 
+  type cond = bool
+
+  val always : cond
+
+  val both : cond -> cond -> cond
+
+  val either : cond -> cond -> cond
+
+  val test : value -> cond * cond
+
+  val restrict : cond -> value -> value
+
+  val join_on : cond -> value -> cond -> value -> value
+
+  type env = unit
+
   val of_lit : lit -> value
 
   val lookup_field : value -> id_aux -> value
@@ -171,7 +187,11 @@ module Dom :
 
     val pattern_match_literal : lit -> value -> value match_result
 
-    val pattern_match : Tannot.t pat -> value -> value match_result
+    val match_value : Tannot.t pat -> value -> value match_result
+
+    val pattern_match : Tannot.t pat -> cond -> value -> value match_result
+
+    val match_cond : Tannot.t pat -> value -> value
    end
 
   val read_place : value place -> value -> value

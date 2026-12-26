@@ -970,11 +970,7 @@ module Make (Lattice : SAIL_VALUE) = struct
             | Some v, Extraction.Datatypes.Coq_inr (_, residual) -> (
                 let state, v = Zinterp.R.leave_function state v in
                 match Stack.pop_opt stack with
-                | Some cont -> (
-                    match cont (Zinterp.Return_value v) with
-                    | Pure ((ctx', _), focus') -> go state (Pure ((ctx', state), focus'))
-                    | other -> go state other
-                  )
+                | Some cont -> go state (cont (Zinterp.Return_value (v, state)))
                 | None -> { ctx; state; focus = Extraction.Datatypes.Coq_inr (v, residual) }
               )
             | _ -> { ctx; state; focus }
@@ -1001,10 +997,14 @@ module Make (Lattice : SAIL_VALUE) = struct
                 )
                 else if Type_check.Env.is_outcome id gstate.typecheck_env then
                   go state
-                    (cont (Zinterp.Return_value { this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }))
+                    (cont
+                       (Zinterp.Return_value ({ this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }, state))
+                    )
                 else if Type_check.Env.is_union_constructor id gstate.typecheck_env then
                   go state
-                    (cont (Zinterp.Return_value { this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }))
+                    (cont
+                       (Zinterp.Return_value ({ this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }, state))
+                    )
                 else if Type_check.Env.is_extern id gstate.typecheck_env "interpreter" then (
                   let extern = Type_check.Env.get_extern id gstate.typecheck_env "interpreter" in
                   if extern = "reg_deref" then (
@@ -1022,12 +1022,13 @@ module Make (Lattice : SAIL_VALUE) = struct
                         )
                       | _ -> Lattice.top
                     in
-                    go state (cont (Zinterp.Return_value { this = Some v; eff = false }))
+                    go state (cont (Zinterp.Return_value ({ this = Some v; eff = false }, state)))
                   )
                   else (
                     let is_pure = Type_check.Env.is_pure_extern id gstate.typecheck_env in
                     match StringMap.find_opt extern gstate.primops with
-                    | Some op -> go state (cont (Zinterp.Return_value { this = Some (op args'); eff = not is_pure }))
+                    | Some op ->
+                        go state (cont (Zinterp.Return_value ({ this = Some (op args'); eff = not is_pure }, state)))
                     | None -> failwith ("no primop: " ^ extern)
                   )
                 )
@@ -1037,7 +1038,8 @@ module Make (Lattice : SAIL_VALUE) = struct
                   match fdef with
                   | None -> (
                       match StringMap.find_opt (string_of_id id) gstate.primops with
-                      | Some op -> go state (cont (Zinterp.Return_value { this = Some (op args'); eff = false }))
+                      | Some op ->
+                          go state (cont (Zinterp.Return_value ({ this = Some (op args'); eff = false }, state)))
                       | None -> failwith ("unknown function: " ^ string_of_id id)
                     )
                   | Some fdef ->
@@ -1064,6 +1066,8 @@ module Make (Lattice : SAIL_VALUE) = struct
                 go state (cont { this = Some (Lattice.abst value); eff = false })
           )
         | Runtime_type_error l -> raise (Reporting.err_general l "Type error")
+        (* Always evaluate both sides and join the results *)
+        | Branch (_, cont) -> go state (cont Explore_both)
         | Get_undefined (_, _, cont) -> go state (cont { this = Some Lattice.top; eff = false })
         (* The partial evaluator tracks variable state itself, so the type of places is empty *)
         | Read_var _ | Write_var _ ->
@@ -1091,7 +1095,7 @@ module Make (Lattice : SAIL_VALUE) = struct
   module Matching = Lattice.Matching (Tannot)
 
   let bindings_of_match pat (v : Lattice.t) =
-    let mr = Matching.pattern_match pat v in
+    let mr = Matching.pattern_match pat Lattice.always v in
     match mr with
     | Extraction.PatternMatch.Matched b | Extraction.PatternMatch.MaybeMatched b ->
         let collapsed = Extraction.IdUtil.IdMap.map Lattice.complete b in

@@ -196,6 +196,22 @@ module type SAIL_VALUE =
 
   val is_false : t -> bool
 
+  type cond
+
+  val always : cond
+
+  val both : cond -> cond -> cond
+
+  val either : cond -> cond -> cond
+
+  val test : t -> cond * cond
+
+  val restrict : cond -> t -> t
+
+  val join_on : cond -> t -> cond -> t -> t
+
+  type env
+
   val of_lit : lit -> t
 
   val mk_unit : unit -> t
@@ -225,7 +241,9 @@ module type SAIL_VALUE =
   module Matching :
    functor (Tannot:S) ->
    sig
-    val pattern_match : Tannot.t pat -> t -> t match_result
+    val pattern_match : Tannot.t pat -> cond -> t -> t match_result
+
+    val match_cond : Tannot.t pat -> t -> t
    end
 
   val destructure_assignment : t destructure -> t -> (t place * t) list

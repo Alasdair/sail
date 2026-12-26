@@ -2,7 +2,12 @@
 open Ast
 open Datatypes
 
-type ('v, 'c, 'p, 'a) t =
+type branch =
+| Take_true
+| Take_false
+| Explore_both
+
+type ('q, 'v, 'c, 'p, 'a) t =
 | Pure of 'a
 | Early_return of 'v
 | Exit of 'v
@@ -10,15 +15,17 @@ type ('v, 'c, 'p, 'a) t =
 | Runtime_type_error of Parse_ast.l
 | Match_failure of Parse_ast.l
 | Assertion_failed of string
-| Call of id * 'v list * ('c -> ('v, 'c, 'p, 'a) t)
-| Read_var of 'p * ('v -> ('v, 'c, 'p, 'a) t)
-| Write_var of 'p * 'v * (unit -> ('v, 'c, 'p, 'a) t)
-| Get_config of Parse_ast.l * string list * typ * ('v -> ('v, 'c, 'p, 'a) t)
-| Get_undefined of Parse_ast.l * typ * ('v -> ('v, 'c, 'p, 'a) t)
+| Call of id * 'v list * ('c -> ('q, 'v, 'c, 'p, 'a) t)
+| Read_var of 'p * ('v -> ('q, 'v, 'c, 'p, 'a) t)
+| Write_var of 'p * 'v * (unit -> ('q, 'v, 'c, 'p, 'a) t)
+| Get_config of Parse_ast.l * string list * typ
+   * ('v -> ('q, 'v, 'c, 'p, 'a) t)
+| Get_undefined of Parse_ast.l * typ * ('v -> ('q, 'v, 'c, 'p, 'a) t)
+| Branch of 'q * (branch -> ('q, 'v, 'c, 'p, 'a) t)
 
 (** val bind :
-    ('a1, 'a2, 'a3, 'a4) t -> ('a4 -> ('a1, 'a2, 'a3, 'a5) t) -> ('a1, 'a2,
-    'a3, 'a5) t **)
+    ('a1, 'a2, 'a3, 'a4, 'a5) t -> ('a5 -> ('a1, 'a2, 'a3, 'a4, 'a6) t) ->
+    ('a1, 'a2, 'a3, 'a4, 'a6) t **)
 
 let rec bind m f =
   match m with
@@ -36,9 +43,10 @@ let rec bind m f =
     Get_config (l, key, t0, (fun v -> bind (cont v) f))
   | Get_undefined (l, t0, cont) ->
     Get_undefined (l, t0, (fun v -> bind (cont v) f))
+  | Branch (q, cont) -> Branch (q, (fun b -> bind (cont b) f))
 
 (** val fmap :
-    ('a4 -> 'a5) -> ('a1, 'a2, 'a3, 'a4) t -> ('a1, 'a2, 'a3, 'a5) t **)
+    ('a5 -> 'a6) -> ('a1, 'a2, 'a3, 'a4, 'a5) t -> ('a1, 'a2, 'a3, 'a4, 'a6) t **)
 
 let rec fmap f = function
 | Pure x -> Pure (f x)
@@ -55,43 +63,45 @@ let rec fmap f = function
   Get_config (l, key, t0, (fun v -> fmap f (cont v)))
 | Get_undefined (l, t0, cont) ->
   Get_undefined (l, t0, (fun v -> fmap f (cont v)))
+| Branch (q, cont) -> Branch (q, (fun b -> fmap f (cont b)))
 
-(** val pure : 'a4 -> ('a1, 'a2, 'a3, 'a4) t **)
+(** val pure : 'a5 -> ('a1, 'a2, 'a3, 'a4, 'a5) t **)
 
 let pure x =
   Pure x
 
-(** val lift_option : Parse_ast.l -> 'a4 option -> ('a1, 'a2, 'a3, 'a4) t **)
+(** val lift_option :
+    Parse_ast.l -> 'a5 option -> ('a1, 'a2, 'a3, 'a4, 'a5) t **)
 
 let lift_option l = function
 | Some y -> Pure y
 | None -> Runtime_type_error l
 
-(** val lift_sum : (Parse_ast.l, 'a4) sum -> ('a1, 'a2, 'a3, 'a4) t **)
+(** val lift_sum : (Parse_ast.l, 'a5) sum -> ('a1, 'a2, 'a3, 'a4, 'a5) t **)
 
 let lift_sum = function
 | Coq_inl l -> Runtime_type_error l
 | Coq_inr r -> Pure r
 
 (** val sequence :
-    ('a1, 'a2, 'a3, 'a4) t list -> ('a1, 'a2, 'a3, 'a4 list) t **)
+    ('a1, 'a2, 'a3, 'a4, 'a5) t list -> ('a1, 'a2, 'a3, 'a4, 'a5 list) t **)
 
 let rec sequence = function
 | [] -> pure []
 | m :: ms -> bind m (fun x -> bind (sequence ms) (fun xs -> pure (x :: xs)))
 
 (** val get_config :
-    Parse_ast.l -> string list -> typ -> ('a1, 'a2, 'a3, 'a1) t **)
+    Parse_ast.l -> string list -> typ -> ('a1, 'a2, 'a3, 'a4, 'a2) t **)
 
 let get_config l key typ0 =
   Get_config (l, key, typ0, pure)
 
-(** val get_undefined : Parse_ast.l -> typ -> ('a1, 'a2, 'a3, 'a1) t **)
+(** val get_undefined : Parse_ast.l -> typ -> ('a1, 'a2, 'a3, 'a4, 'a2) t **)
 
 let get_undefined l typ0 =
   Get_undefined (l, typ0, pure)
 
-(** val throw : 'a1 -> ('a1, 'a2, 'a3, 'a4) t **)
+(** val throw : 'a2 -> ('a1, 'a2, 'a3, 'a4, 'a5) t **)
 
 let throw v =
   Exception v
@@ -101,7 +111,7 @@ type ('v, 'a) caught =
 | Caught of 'v
 
 (** val catch :
-    ('a1, 'a2, 'a3, 'a4) t -> ('a1, 'a2, 'a3, ('a1, 'a4) caught) t **)
+    ('a1, 'a2, 'a3, 'a4, 'a5) t -> ('a1, 'a2, 'a3, 'a4, ('a2, 'a5) caught) t **)
 
 let catch = function
 | Pure x -> Pure (Continue x)
@@ -121,3 +131,5 @@ let catch = function
   Get_config (l, key, t0, (fun v -> fmap (fun x -> Continue x) (cont v)))
 | Get_undefined (l, t0, cont) ->
   Get_undefined (l, t0, (fun v -> fmap (fun x -> Continue x) (cont v)))
+| Branch (q, cont) ->
+  Branch (q, (fun b -> fmap (fun x -> Continue x) (cont b)))

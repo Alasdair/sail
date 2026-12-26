@@ -39,7 +39,7 @@ type destructure =
 | DL_vector_concat of (Types.vector_concat_split * destructure) list
 | DL_place of place
 
-type 'a t = (value, return_value, place, 'a) Monad.t
+type 'a t = (coq_Empty_set, value, return_value, place, 'a) Monad.t
 
 type 'a evaluated =
 | Evaluated of 'a

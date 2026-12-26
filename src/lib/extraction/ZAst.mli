@@ -188,7 +188,9 @@ module Residual :
  sig
   module Matching :
    sig
-    val pattern_match : Tannot.t pat -> L.t -> L.t match_result
+    val pattern_match : Tannot.t pat -> L.cond -> L.t -> L.t match_result
+
+    val match_cond : Tannot.t pat -> L.t -> L.t
    end
 
   module Destructure :
@@ -203,8 +205,10 @@ module Residual :
 
   val eff : value -> bool
 
-  type escape = { esc_value : L.t; esc_vars : L.t IdMap.t list;
-                  esc_registers : L.t IdMap.t }
+  type escape = { esc_path : L.cond; esc_value : L.t;
+                  esc_vars : L.t IdMap.t list; esc_registers : L.t IdMap.t }
+
+  val esc_path : escape -> L.cond
 
   val esc_value : escape -> L.t
 
@@ -218,10 +222,12 @@ module Residual :
 
   val hd_thrown : handler -> escape option
 
-  type state = { local_lets : L.t IdMap.t list;
+  type state = { path : L.cond; local_lets : L.t IdMap.t list;
                  local_vars : L.t IdMap.t list; toplevel_lets : L.t IdMap.t;
                  registers : L.t IdMap.t; returns : escape option list;
                  handlers : handler list }
+
+  val path : state -> L.cond
 
   val local_lets : state -> L.t IdMap.t list
 
@@ -239,13 +245,11 @@ module Residual :
 
   val is_unit : value -> bool
 
-  val is_true : value -> bool
+  val is_true : state -> value -> bool
 
-  val is_false : value -> bool
+  val is_false : state -> value -> bool
 
   val diverged : value -> bool
-
-  val bounded_join : L.t option -> L.t option -> L.t option
 
   val mk_block : Tannot.t annot -> t list -> value * B.t
 
@@ -253,7 +257,10 @@ module Residual :
 
   val mk_exit : Tannot.t annot -> t -> value * B.t
 
-  val mk_ite : Tannot.t annot -> t -> t -> t -> value * B.t
+  val join_values : (L.cond * L.t option) list -> L.t option
+
+  val mk_ite :
+    Tannot.t annot -> t -> (state * t) -> (state * t) -> value * B.t
 
   val mk_list : Tannot.t annot -> list_case -> t list -> value * B.t
 
@@ -263,7 +270,8 @@ module Residual :
     (((state * Tannot.t pat) * t option) * t) -> (Tannot.t pat * B.t
     option) * B.t
 
-  val this_arm : (((state * Tannot.t pat) * t option) * t) -> L.t option
+  val this_arm :
+    (((state * Tannot.t pat) * t option) * t) -> L.cond * L.t option
 
   val eff_arm : (((state * Tannot.t pat) * t option) * t) -> bool
 
@@ -298,11 +306,21 @@ module Residual :
 
   val empty : state
 
-  val join_frames : L.t IdMap.t list -> L.t IdMap.t list -> L.t IdMap.t list
+  val join_map : L.cond -> L.t IdMap.t -> L.cond -> L.t IdMap.t -> L.t IdMap.t
+
+  val join_frames :
+    L.cond -> L.t IdMap.t list -> L.cond -> L.t IdMap.t list -> L.t IdMap.t
+    list
 
   val join_escape : escape -> escape -> escape
 
   val join_handler : handler -> handler -> handler
+
+  val set_path : L.cond -> state -> state
+
+  val assume : value -> state -> state
+
+  val assume_not : value -> state -> state
 
   val set_escapes : escape option list -> handler list -> state -> state
 
@@ -323,7 +341,11 @@ module Residual :
   val from_semilattice : L.t -> value
 
   val pattern_match :
-    l -> Tannot.t pat -> t -> (Parse_ast.l, L.t match_result) sum
+    l -> state -> Tannot.t pat -> t -> (Parse_ast.l, L.t match_result) sum
+
+  val match_cond : Tannot.t pat -> t -> value
+
+  val fall_through : state -> value -> state -> state
 
   val end_match :
     state -> (((state * Tannot.t pat) * t option) * t) list -> state
@@ -411,7 +433,9 @@ module Make :
    sig
     module Matching :
      sig
-      val pattern_match : Tannot.t pat -> L.t -> L.t match_result
+      val pattern_match : Tannot.t pat -> L.cond -> L.t -> L.t match_result
+
+      val match_cond : Tannot.t pat -> L.t -> L.t
      end
 
     module Destructure :
@@ -426,8 +450,10 @@ module Make :
 
     val eff : value -> bool
 
-    type escape = { esc_value : L.t; esc_vars : L.t IdMap.t list;
-                    esc_registers : L.t IdMap.t }
+    type escape = { esc_path : L.cond; esc_value : L.t;
+                    esc_vars : L.t IdMap.t list; esc_registers : L.t IdMap.t }
+
+    val esc_path : escape -> L.cond
 
     val esc_value : escape -> L.t
 
@@ -441,10 +467,12 @@ module Make :
 
     val hd_thrown : handler -> escape option
 
-    type state = { local_lets : L.t IdMap.t list;
+    type state = { path : L.cond; local_lets : L.t IdMap.t list;
                    local_vars : L.t IdMap.t list;
                    toplevel_lets : L.t IdMap.t; registers : L.t IdMap.t;
                    returns : escape option list; handlers : handler list }
+
+    val path : state -> L.cond
 
     val local_lets : state -> L.t IdMap.t list
 
@@ -462,13 +490,11 @@ module Make :
 
     val is_unit : value -> bool
 
-    val is_true : value -> bool
+    val is_true : state -> value -> bool
 
-    val is_false : value -> bool
+    val is_false : state -> value -> bool
 
     val diverged : value -> bool
-
-    val bounded_join : L.t option -> L.t option -> L.t option
 
     val mk_block : Tannot.t annot -> t list -> value * B.t
 
@@ -476,7 +502,10 @@ module Make :
 
     val mk_exit : Tannot.t annot -> t -> value * B.t
 
-    val mk_ite : Tannot.t annot -> t -> t -> t -> value * B.t
+    val join_values : (L.cond * L.t option) list -> L.t option
+
+    val mk_ite :
+      Tannot.t annot -> t -> (state * t) -> (state * t) -> value * B.t
 
     val mk_list : Tannot.t annot -> list_case -> t list -> value * B.t
 
@@ -486,7 +515,8 @@ module Make :
       (((state * Tannot.t pat) * t option) * t) -> (Tannot.t pat * B.t
       option) * B.t
 
-    val this_arm : (((state * Tannot.t pat) * t option) * t) -> L.t option
+    val this_arm :
+      (((state * Tannot.t pat) * t option) * t) -> L.cond * L.t option
 
     val eff_arm : (((state * Tannot.t pat) * t option) * t) -> bool
 
@@ -521,11 +551,22 @@ module Make :
 
     val empty : state
 
-    val join_frames : L.t IdMap.t list -> L.t IdMap.t list -> L.t IdMap.t list
+    val join_map :
+      L.cond -> L.t IdMap.t -> L.cond -> L.t IdMap.t -> L.t IdMap.t
+
+    val join_frames :
+      L.cond -> L.t IdMap.t list -> L.cond -> L.t IdMap.t list -> L.t IdMap.t
+      list
 
     val join_escape : escape -> escape -> escape
 
     val join_handler : handler -> handler -> handler
+
+    val set_path : L.cond -> state -> state
+
+    val assume : value -> state -> state
+
+    val assume_not : value -> state -> state
 
     val set_escapes : escape option list -> handler list -> state -> state
 
@@ -546,7 +587,11 @@ module Make :
     val from_semilattice : L.t -> value
 
     val pattern_match :
-      l -> Tannot.t pat -> t -> (Parse_ast.l, L.t match_result) sum
+      l -> state -> Tannot.t pat -> t -> (Parse_ast.l, L.t match_result) sum
+
+    val match_cond : Tannot.t pat -> t -> value
+
+    val fall_through : state -> value -> state -> state
 
     val end_match :
       state -> (((state * Tannot.t pat) * t option) * t) list -> state
@@ -583,17 +628,28 @@ module Make :
   type function_return =
   | Return_inlined of ((Tannot.t pat * Tannot.t exp option) * Tannot.t exp)
                       list
-  | Return_value of R.value
+  | Return_value of R.value * R.state
 
   val function_return_rect :
     (((Tannot.t pat * Tannot.t exp option) * Tannot.t exp) list -> 'a1) ->
-    (R.value -> 'a1) -> function_return -> 'a1
+    (R.value -> R.state -> 'a1) -> function_return -> 'a1
 
   val function_return_rec :
     (((Tannot.t pat * Tannot.t exp option) * Tannot.t exp) list -> 'a1) ->
-    (R.value -> 'a1) -> function_return -> 'a1
+    (R.value -> R.state -> 'a1) -> function_return -> 'a1
 
-  type 'a coq_M = (R.value, function_return, coq_Empty_set, 'a) t
+  type question = { q_path : L.cond; q_cond : R.value;
+                    q_arms : Tannot.t exp list }
+
+  val q_path : question -> L.cond
+
+  val q_cond : question -> R.value
+
+  val q_arms : question -> Tannot.t exp list
+
+  type 'a coq_M = (question, R.value, function_return, coq_Empty_set, 'a) t
+
+  val ask : R.state -> R.value -> Tannot.t exp list -> branch coq_M
 
   type t = (L.t option IdMap.t, R.t, R.state, Tannot.t) zexp
 

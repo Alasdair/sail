@@ -573,6 +573,40 @@ module Dom =
           (Aux.unwrap k) (abst v) m)
         (empty (gmap_empty Aux.eq_eqdec Aux.id_aux_countable)) fields)
 
+  type cond = bool
+
+  (** val always : cond **)
+
+  let always =
+    true
+
+  (** val both : cond -> cond -> cond **)
+
+  let both =
+    (&&)
+
+  (** val either : cond -> cond -> cond **)
+
+  let either =
+    (||)
+
+  (** val test : value -> cond * cond **)
+
+  let test v =
+    ((negb (is_false v)), (negb (is_true v)))
+
+  (** val restrict : cond -> value -> value **)
+
+  let restrict p x =
+    if p then x else V_bot
+
+  (** val join_on : cond -> value -> cond -> value -> value **)
+
+  let join_on p x q y =
+    if p then if q then join x y else x else if q then y else V_bot
+
+  type env = unit
+
   (** val of_lit : lit -> value **)
 
   let of_lit l =
@@ -824,18 +858,18 @@ module Dom =
           | V_top -> MaybeMatched empty_bindings
           | _ -> Unmatched))
 
-    (** val pattern_match : Tannot.t pat -> value -> value match_result **)
+    (** val match_value : Tannot.t pat -> value -> value match_result **)
 
-    let rec pattern_match p v =
+    let rec match_value p v =
       let P_aux (aux, _) = p in
       let match_unknown = fun ps ->
         fold_left (fun acc p0 ->
-          merge_match_result acc (pattern_match p0 V_top)) ps simple_match
+          merge_match_result acc (match_value p0 V_top)) ps simple_match
       in
       (match aux with
        | P_lit lit0 -> pattern_match_literal lit0 v
-       | P_as (p', id0) -> add_match id0 (Complete v) (pattern_match p' v)
-       | P_typ (_, p') -> pattern_match p' v
+       | P_as (p', id0) -> add_match id0 (Complete v) (match_value p' v)
+       | P_typ (_, p') -> match_value p' v
        | P_id id0 ->
          let P_aux (_, annot) = p in
          (match Tannot.get_id_type (snd annot) id0 with
@@ -858,7 +892,7 @@ module Dom =
              | V_top -> MaybeMatched empty_bindings
              | _ -> Unmatched)
           | _ -> add_match id0 (Complete v) simple_match)
-       | P_var (p', _) -> pattern_match p' v
+       | P_var (p', _) -> match_value p' v
        | P_app (ctor, ps) ->
          (match v with
           | V_ctor m ->
@@ -873,7 +907,7 @@ module Dom =
                           (match vs0 with
                            | [] -> (Unmatched, [])
                            | v0 :: rest ->
-                             ((merge_match_result r (pattern_match p0 v0)),
+                             ((merge_match_result r (match_value p0 v0)),
                                rest)))
                           ps (simple_match, vs))
                     in
@@ -905,8 +939,8 @@ module Dom =
                   (Dbv.slice bv (N.of_nat off')
                     (N.of_nat (Big_int_Z.succ_big_int Big_int_Z.zero_big_int)))
                 in
-                ((merge_match_result prev (pattern_match p0 piece)), off'))
-                ps (simple_match, n))
+                ((merge_match_result prev (match_value p0 piece)), off')) ps
+                (simple_match, n))
           | V_vector vs ->
             if Nat.eqb (length ps) (length vs)
             then fst
@@ -915,8 +949,7 @@ module Dom =
                      (match vs0 with
                       | [] -> (Unmatched, [])
                       | v0 :: rest ->
-                        ((merge_match_result prev (pattern_match p0 v0)),
-                          rest)))
+                        ((merge_match_result prev (match_value p0 v0)), rest)))
                      ps (simple_match, vs))
             else Unmatched
           | V_top -> match_unknown ps
@@ -943,7 +976,7 @@ module Dom =
                    let piece = V_bitvector
                      (Dbv.slice bv (N.of_nat off') (N.of_nat s))
                    in
-                   ((merge_match_result prev (pattern_match p0 piece)), off')))
+                   ((merge_match_result prev (match_value p0 piece)), off')))
                 ps (simple_match, total))
           | V_top -> match_unknown ps
           | _ -> Unmatched)
@@ -959,7 +992,7 @@ module Dom =
                      (match vs0 with
                       | [] -> (Unmatched, [])
                       | v0 :: rest ->
-                        ((merge_match_result r (pattern_match p0 v0)), rest)))
+                        ((merge_match_result r (match_value p0 v0)), rest)))
                      ps (simple_match, vs))
             else Unmatched
           | V_unit -> (match ps with
@@ -976,7 +1009,7 @@ module Dom =
                      (match vs0 with
                       | [] -> (Unmatched, [])
                       | v0 :: rest ->
-                        ((merge_match_result r (pattern_match p0 v0)), rest)))
+                        ((merge_match_result r (match_value p0 v0)), rest)))
                      ps (simple_match, vs))
             else Unmatched
           | V_top -> maybe (match_unknown ps)
@@ -987,12 +1020,12 @@ module Dom =
             (match l with
              | [] -> Unmatched
              | h :: t0 ->
-               merge_match_result (pattern_match head_pat h)
-                 (pattern_match tail_pat (V_list t0)))
+               merge_match_result (match_value head_pat h)
+                 (match_value tail_pat (V_list t0)))
           | V_top ->
             maybe
-              (merge_match_result (pattern_match head_pat V_top)
-                (pattern_match tail_pat V_top))
+              (merge_match_result (match_value head_pat V_top)
+                (match_value tail_pat V_top))
           | _ -> Unmatched)
        | P_struct (_, field_pats, _) ->
          (match v with
@@ -1001,15 +1034,29 @@ module Dom =
               let (field, fpat) = fp in
               (match lookup (gmap_lookup Aux.eq_eqdec Aux.id_aux_countable)
                        (Aux.unwrap field) m with
-               | Some fv -> merge_match_result acc (pattern_match fpat fv)
+               | Some fv -> merge_match_result acc (match_value fpat fv)
                | None -> Unmatched))
               field_pats simple_match
           | V_top ->
             fold_left (fun acc fp ->
-              merge_match_result acc (pattern_match (snd fp) V_top))
-              field_pats simple_match
+              merge_match_result acc (match_value (snd fp) V_top)) field_pats
+              simple_match
           | _ -> Unmatched)
        | _ -> simple_match)
+
+    (** val pattern_match :
+        Tannot.t pat -> cond -> value -> value match_result **)
+
+    let pattern_match p _ v =
+      match_value p v
+
+    (** val match_cond : Tannot.t pat -> value -> value **)
+
+    let match_cond p v =
+      match match_value p v with
+      | Matched _ -> V_bool true
+      | MaybeMatched _ -> V_top
+      | Unmatched -> V_bool false
    end
 
   (** val read_place : value place -> value -> value **)

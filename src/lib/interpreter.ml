@@ -473,6 +473,8 @@ let rec eval_frame' = function
                   Write_reg (name, accessors, value, fun () state' -> eval_frame' (Step (out, state', cont (), stack)))
                 )
         )
+      (* The concrete semantics never needs to ask which way to branch *)
+      | Branch _, _ -> .
       | Get_undefined (l, typ, cont), _ ->
           let undef_exp = Ast_util.undefined_of_typ false l (fun _ -> empty_uannot) typ in
           let undef_exp = Type_check.check_exp gstate.typecheck_env undef_exp typ in
