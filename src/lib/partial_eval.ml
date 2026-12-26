@@ -53,6 +53,8 @@ open Extraction.ZAst
 
 module StringMap = Util.StringMap
 
+type 'a primop_result = { value : 'a; missing : 'a option; assumptions : 'a list }
+
 module type SAIL_VALUE = sig
   include Extraction.Lattice.SAIL_VALUE
 
@@ -62,7 +64,15 @@ module type SAIL_VALUE = sig
 
   val concrete_ref : t -> id_aux option
 
-  val initial_primops : (t list -> t) StringMap.t
+  val extern_target : string
+
+  val primop : Type_check.Env.t -> string -> t list -> t primop_result option
+
+  val undefined : Type_check.Env.t -> typ -> t * t list
+
+  val initial_register : Type_check.Env.t -> typ -> t * t list
+
+  val choose_branch : path:cond -> cond:t -> Extraction.Monad.branch list * string option
 end
 
 let concrete_bit = function
@@ -617,6 +627,40 @@ module AbsValue : SAIL_VALUE = struct
         ("emulator_write_tag", lift Sail_lib.emulator_write_tag (Int @-> BV @-> Bool @-> Ret Unit));
         ("monomorphize", function [v] -> v | _ -> V_top);
       ]
+
+  let extern_target = "interpreter"
+
+  let primop _ name args =
+    Option.map
+      (fun op -> { value = op args; missing = None; assumptions = [] })
+      (StringMap.find_opt name initial_primops)
+
+  let undefined _ _ = (V_top, [])
+
+  let rec initial_value env typ =
+    match Type_check.destruct_vector env typ with
+    | Some (Nexp_aux (Nexp_constant n, _), _) -> mk_vector (List.init (Z.to_int n) (fun _ -> V_top))
+    | _ -> (
+        match Type_check.destruct_bitvector env typ with
+        | Some (Nexp_aux (Nexp_constant n, _)) -> bitvector_of_bits (List.init (Z.to_int n) (fun _ -> Bit.B0))
+        | _ -> (
+            (* A register typed with a bitfield struct is really a record
+               with a single [bits] field carrying the underlying bitvector.
+               Seed [bits] to all-zeros (matching the [bits(N)] case) so
+               subsequent [r.bits[hi..lo] = e] writes can update concrete
+               state; partial-eval would otherwise see [r.bits] as [V_top]. *)
+            match typ with
+            | Typ_aux (Typ_id id, _) when Type_check.Env.is_bitfield id env ->
+                let underlying, _ = Type_check.Env.get_bitfield id env in
+                mk_record [(Id "bits", initial_value env underlying)]
+            | _ -> V_top
+          )
+      )
+
+  let initial_register env typ = (initial_value env typ, [])
+
+  (* Always evaluate both sides and join the results *)
+  let choose_branch ~path:_ ~cond:_ = ([Extraction.Monad.Explore_both], None)
 end
 
 let fallthrough () =
@@ -837,7 +881,6 @@ module Make (Lattice : SAIL_VALUE) = struct
   end
 
   type gstate = {
-    primops : (Lattice.t list -> Lattice.t) StringMap.t;
     fundefs : Type_check.tannot fundef Bindings.t;
     letbinds : (Type_check.tannot pat * Type_check.tannot exp * Type_check.Env.t def_annot) list;
     registers : (id * typ * Type_check.tannot exp option) list;
@@ -846,16 +889,7 @@ module Make (Lattice : SAIL_VALUE) = struct
   }
 
   let initial_gstate ~typecheck_env ~config ~ast =
-    let gstate =
-      {
-        primops = Lattice.initial_primops;
-        fundefs = Bindings.empty;
-        letbinds = [];
-        registers = [];
-        typecheck_env;
-        config;
-      }
-    in
+    let gstate = { fundefs = Bindings.empty; letbinds = []; registers = []; typecheck_env; config } in
     let add_def gstate = function
       | Def_aux (Def_fundef fdef, _) -> { gstate with fundefs = Bindings.add (id_of_fundef fdef) fdef gstate.fundefs }
       | Def_aux (Def_let (pat, exp), annot) -> { gstate with letbinds = (pat, exp, annot) :: gstate.letbinds }
@@ -867,11 +901,21 @@ module Make (Lattice : SAIL_VALUE) = struct
     let gstate = { gstate with letbinds = List.rev gstate.letbinds; registers = List.rev gstate.registers } in
     gstate
 
+  type focus = (Tannot.t exp, Zinterp.R.t) Extraction.Datatypes.sum
+
   type partial_state = {
     ctx : Zinterp.t;
     state : Zinterp.R.state;
-    focus : (Tannot.t exp, Zinterp.R.t) Extraction.Datatypes.sum;
+    focus : focus;
+    (* The callers of the function being evaluated, innermost first *)
+    stack : (Zinterp.function_return -> ((Zinterp.t * Zinterp.R.state) * focus) Zinterp.coq_M) list;
+    (* Things to report about this path, most recent first *)
+    notes : string list;
   }
+
+  let path_condition p = p.state.Zinterp.R.path
+
+  let notes p = List.rev p.notes
 
   let partial_state_ctx p = p.ctx
 
@@ -884,7 +928,11 @@ module Make (Lattice : SAIL_VALUE) = struct
     dest_focus (fun exp -> doc_exp (Type_check.strip_exp exp)) (fun r -> Pretty.doc_residual ~show_partial:true r) p
     |> Document.to_string
 
-  let from_exp exp = { ctx = Z_top; state = Zinterp.R.empty; focus = Extraction.Datatypes.Coq_inl exp }
+  let from_exp exp =
+    { ctx = Z_top; state = Zinterp.R.empty; focus = Extraction.Datatypes.Coq_inl exp; stack = []; notes = [] }
+
+  let assume_all assumptions state =
+    List.fold_left (fun state v -> Zinterp.R.assume (Zinterp.R.from_semilattice v) state) state assumptions
 
   let unaux_id = function Id_aux (id, _) -> id
 
@@ -896,7 +944,7 @@ module Make (Lattice : SAIL_VALUE) = struct
     let pexp_of_funcl (FCL_aux (FCL_funcl (_, pexp), _)) = destruct_pexp pexp in
     (List.map pexp_of_funcl funcls, annot)
 
-  let is_finished { ctx; state = _; focus } =
+  let is_finished { ctx; focus; _ } =
     match (ctx, focus) with Z_top, Extraction.Datatypes.Coq_inr (v, _) -> Some v | _ -> None
 
   (* Desugar [foreach (v from F to T by A in ord) body] into a single iteration
@@ -964,21 +1012,23 @@ module Make (Lattice : SAIL_VALUE) = struct
         { p with focus = Extraction.Datatypes.Coq_inl (desugar_loop kind measure cond body) }
     | _ -> p
 
-  let mk_interpreter ~inlining gstate =
+  (* Evaluate a single step, returning the states that can follow. There can
+     be more than one if the domain chooses to follow the sides of a branch
+     separately, or none if neither is possible. *)
+  let step_paths ~inlining gstate =
     let open Extraction.Monad in
-    let stack = Stack.create () in
-
     let step p =
-      let rec go state = function
+      let rec go stack notes state = function
         | Pure ((ctx, state), focus) -> (
-            match (is_finished { ctx; state; focus }, focus) with
+            let p = { ctx; state; focus; stack; notes } in
+            match (is_finished p, focus) with
             | Some v, Extraction.Datatypes.Coq_inr (_, residual) -> (
                 let state, v = Zinterp.R.leave_function state v in
-                match Stack.pop_opt stack with
-                | Some cont -> go state (cont (Zinterp.Return_value (v, state)))
-                | None -> { ctx; state; focus = Extraction.Datatypes.Coq_inr (v, residual) }
+                match stack with
+                | cont :: stack -> go stack notes state (cont (Zinterp.Return_value (v, state)))
+                | [] -> [{ p with state; focus = Extraction.Datatypes.Coq_inr (v, residual) }]
               )
-            | _ -> { ctx; state; focus }
+            | _ -> [p]
           )
         (* These are tracked in the state, as only some executions might escape *)
         | Early_return _ | Exit _ ->
@@ -987,31 +1037,25 @@ module Make (Lattice : SAIL_VALUE) = struct
             match Util.option_all (List.map (fun r -> r.Zinterp.R.this) args) with
             | Some args' ->
                 let has_fundef = Bindings.mem id gstate.fundefs in
-                let is_extern = Type_check.Env.is_extern id gstate.typecheck_env "interpreter" in
+                let is_extern = Type_check.Env.is_extern id gstate.typecheck_env Lattice.extern_target in
                 if has_fundef && (not is_extern) && Type_check.Env.is_outcome id gstate.typecheck_env then (
                   let fdef = Bindings.find id gstate.fundefs in
                   let arg = if Util.is_singleton_list args' then List.hd args' else Lattice.mk_tuple args' in
                   let arms, annot = arms_of_fundef fdef in
-                  Stack.push cont stack;
-                  {
-                    ctx = Z_aux (Z_match_head (Z_top, Match, [], Some arms), annot);
-                    state = Zinterp.R.push_scope state;
-                    focus =
-                      Extraction.Datatypes.Coq_inr ({ this = Some arg; eff = false }, B.mk_id annot (mk_id "funarg#"));
-                  }
+                  enter_function stack notes state cont arms annot arg
                 )
                 else if Type_check.Env.is_outcome id gstate.typecheck_env then
-                  go state
+                  go stack notes state
                     (cont
                        (Zinterp.Return_value ({ this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }, state))
                     )
                 else if Type_check.Env.is_union_constructor id gstate.typecheck_env then
-                  go state
+                  go stack notes state
                     (cont
                        (Zinterp.Return_value ({ this = Some (Lattice.mk_ctor (unaux_id id) args'); eff = false }, state))
                     )
-                else if Type_check.Env.is_extern id gstate.typecheck_env "interpreter" then (
-                  let extern = Type_check.Env.get_extern id gstate.typecheck_env "interpreter" in
+                else if Type_check.Env.is_extern id gstate.typecheck_env Lattice.extern_target then (
+                  let extern = Type_check.Env.get_extern id gstate.typecheck_env Lattice.extern_target in
                   if extern = "reg_deref" then (
                     let v =
                       match args' with
@@ -1027,13 +1071,12 @@ module Make (Lattice : SAIL_VALUE) = struct
                         )
                       | _ -> Lattice.top
                     in
-                    go state (cont (Zinterp.Return_value ({ this = Some v; eff = false }, state)))
+                    go stack notes state (cont (Zinterp.Return_value ({ this = Some v; eff = false }, state)))
                   )
                   else (
                     let is_pure = Type_check.Env.is_pure_extern id gstate.typecheck_env in
-                    match StringMap.find_opt extern gstate.primops with
-                    | Some op ->
-                        go state (cont (Zinterp.Return_value ({ this = Some (op args'); eff = not is_pure }, state)))
+                    match Lattice.primop gstate.typecheck_env extern args' with
+                    | Some result -> primop_result stack notes state cont ~eff:(not is_pure) result
                     | None -> failwith ("no primop: " ^ extern)
                   )
                 )
@@ -1042,50 +1085,85 @@ module Make (Lattice : SAIL_VALUE) = struct
                   let fdef = match Bindings.find_opt id gstate.fundefs with Some fdef -> Some fdef | None -> None in
                   match fdef with
                   | None -> (
-                      match StringMap.find_opt (string_of_id id) gstate.primops with
-                      | Some op ->
-                          go state (cont (Zinterp.Return_value ({ this = Some (op args'); eff = false }, state)))
+                      match Lattice.primop gstate.typecheck_env (string_of_id id) args' with
+                      | Some result -> primop_result stack notes state cont ~eff:false result
                       | None -> failwith ("unknown function: " ^ string_of_id id)
                     )
                   | Some fdef ->
                       let arms, annot = arms_of_fundef fdef in
-                      if inlining then go state (cont (Zinterp.Return_inlined arms))
-                      else (
-                        Stack.push cont stack;
-                        {
-                          ctx = Z_aux (Z_match_head (Z_top, Match, [], Some arms), annot);
-                          state = Zinterp.R.push_scope state;
-                          focus =
-                            Extraction.Datatypes.Coq_inr
-                              ({ this = Some arg; eff = false }, B.mk_id annot (mk_id "funarg#"));
-                        }
-                      )
+                      if inlining then go stack notes state (cont (Zinterp.Return_inlined arms))
+                      else enter_function stack notes state cont arms annot arg
                 )
             | None -> failwith "bad call"
           )
         | Get_config (l, key, typ, cont) -> (
             match Config_json.find_json ~at:l key gstate.config with
-            | None -> go state (cont { this = Some Lattice.top; eff = false })
+            | None -> go stack notes state (cont { this = Some Lattice.top; eff = false })
             | Some json ->
                 let value = Config_json.value_from_json ~at:l gstate.typecheck_env typ json in
-                go state (cont { this = Some (Lattice.abst value); eff = false })
+                go stack notes state (cont { this = Some (Lattice.abst value); eff = false })
           )
         | Runtime_type_error l -> raise (Reporting.err_general l "Type error")
-        (* Always evaluate both sides and join the results *)
-        | Branch (_, cont) -> go state (cont Explore_both)
-        | Get_undefined (_, _, cont) -> go state (cont { this = Some Lattice.top; eff = false })
+        | Branch ({ Zinterp.q_assert = Some msg; _ }, cont) ->
+            let msg = Option.fold ~none:"" ~some:Lattice.string_of_value msg.Zinterp.R.this in
+            go stack (("Assertion failed: " ^ msg) :: notes) state (cont Take_false)
+        | Branch ({ Zinterp.q_path; q_cond; q_assert = None; _ }, cont) ->
+            let choices, note =
+              match q_cond.Zinterp.R.this with
+              | Some cond -> Lattice.choose_branch ~path:q_path ~cond
+              | None -> ([Explore_both], None)
+            in
+            let notes = Option.to_list note @ notes in
+            List.concat_map (fun branch -> go stack notes state (cont branch)) choices
+        | Get_undefined (_, typ, cont) ->
+            let v, assumptions = Lattice.undefined gstate.typecheck_env typ in
+            go stack notes state (cont { this = Some v; eff = false })
+            |> List.map (fun p -> { p with state = assume_all assumptions p.state })
         (* The partial evaluator tracks variable state itself, so the type of places is empty *)
-        | Read_var _ | Write_var _ ->
-            Reporting.unreachable Parse_ast.Unknown __POS__ "Variable access in partial evaluator monad"
+        | Read_var _ | Write_var _ -> .
         | Exception _ -> Reporting.unreachable Parse_ast.Unknown __POS__ "Exception in partial evaluator monad"
         | Match_failure l -> Reporting.unreachable l __POS__ "Match failure in partial evaluator monad"
         | Assertion_failed _ ->
             Reporting.unreachable Parse_ast.Unknown __POS__ "Assertion failure in partial evaluator monad"
+      and enter_function stack notes state cont arms annot arg =
+        [
+          {
+            ctx = Z_aux (Z_match_head (Z_top, Match, [], Some arms), annot);
+            state = Zinterp.R.push_scope state;
+            focus = Extraction.Datatypes.Coq_inr ({ this = Some arg; eff = false }, B.mk_id annot (mk_id "funarg#"));
+            stack = cont :: stack;
+            notes;
+          };
+        ]
+      (* If the result of a primitive might not be representable, continue where
+         it is, and make a note that the other possibilities are missing. *)
+      and primop_result stack notes state cont ~eff { value; missing; assumptions } =
+        let state = assume_all assumptions state in
+        let continue notes state =
+          go stack notes state (cont (Zinterp.Return_value ({ this = Some value; eff }, state)))
+        in
+        match missing with
+        | None -> continue notes state
+        | Some missing ->
+            let choices, note = Lattice.choose_branch ~path:state.Zinterp.R.path ~cond:missing in
+            let notes = Option.to_list note @ notes in
+            if List.mem Take_true choices then
+              continue
+                ("Some executions are missing, as an integer or bitvector was too large" :: notes)
+                (Zinterp.R.assume_not (Zinterp.R.from_semilattice missing) state)
+            else continue notes state
       in
       let p = preprocess_focus p in
-      go p.state (Zinterp.step p.ctx p.state p.focus)
+      go p.stack p.notes p.state (Zinterp.step p.ctx p.state p.focus)
     in
     step
+
+  let mk_interpreter ~inlining gstate =
+    let step = step_paths ~inlining gstate in
+    fun p ->
+      match step p with
+      | [p] -> p
+      | _ -> Reporting.unreachable Parse_ast.Unknown __POS__ "Partial evaluation split into multiple paths"
 
   (* Walk the partial evaluator forward on a single expression to a final value.
    Used by [from_exp_with_globals] to pre-evaluate each top-level [let] RHS
@@ -1095,7 +1173,7 @@ module Make (Lattice : SAIL_VALUE) = struct
    user-error in the written Sail. *)
   let evaluate_to_value ?(state = Zinterp.R.empty) step exp =
     let rec loop ps = match is_finished ps with Some v -> (v, ps.state) | None -> loop (step ps) in
-    loop { ctx = Z_top; state; focus = Extraction.Datatypes.Coq_inl exp }
+    loop { (from_exp exp) with state }
 
   module Matching = Lattice.Matching (Tannot)
 
@@ -1135,42 +1213,23 @@ module Make (Lattice : SAIL_VALUE) = struct
     (* Top-level register declarations live separately in state.registers, so
        subsequent E_assign writes route back to the right side of the state.
        If a register has no initial value (or we can't evaluate it concretely),
-       we seed it with [V_top], or a more specific symbolic unknown if possible. *)
-    let rec default_for_typ typ =
-      match Type_check.destruct_vector gstate.typecheck_env typ with
-      | Some (Nexp_aux (Nexp_constant n, _), _) -> Lattice.mk_vector (List.init (Z.to_int n) (fun _ -> Lattice.top))
-      | _ -> (
-          match Type_check.destruct_bitvector gstate.typecheck_env typ with
-          | Some (Nexp_aux (Nexp_constant n, _)) -> Lattice.bitvector_of_bits (List.init (Z.to_int n) (fun _ -> Bit.B0))
-          | _ -> (
-              (* A register typed with a bitfield struct is really a record
-               with a single [bits] field carrying the underlying bitvector.
-               Seed [bits] to all-zeros (matching the [bits(N)] case) so
-               subsequent [r.bits[hi..lo] = e] writes can update concrete
-               state; partial-eval would otherwise see [r.bits] as [V_top]. *)
-              match typ with
-              | Typ_aux (Typ_id id, _) when Type_check.Env.is_bitfield id gstate.typecheck_env ->
-                  let underlying, _ = Type_check.Env.get_bitfield id gstate.typecheck_env in
-                  let bits_v = default_for_typ underlying in
-                  Lattice.mk_record [(Id "bits", bits_v)]
-              | _ -> Lattice.top
-            )
-        )
-    in
+       the domain chooses an initial value. *)
     let state =
       List.fold_left
         (fun s (id, typ, init_opt) ->
-          let v =
+          let default () = Lattice.initial_register gstate.typecheck_env typ in
+          let v, assumptions =
             match init_opt with
-            | None -> default_for_typ typ
+            | None -> default ()
             | Some init -> (
                 let rval, _ = evaluate_to_value ~state:s step init in
-                match rval.Zinterp.R.this with Some v -> v | None -> default_for_typ typ
+                match rval.Zinterp.R.this with Some v -> (v, []) | None -> default ()
               )
           in
+          let s = assume_all assumptions s in
           { s with Zinterp.R.registers = Extraction.IdUtil.IdMap.add id v s.Zinterp.R.registers }
         )
         state gstate.registers
     in
-    { ctx = Z_top; state; focus = Extraction.Datatypes.Coq_inl exp }
+    { (from_exp exp) with state }
 end

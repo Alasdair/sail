@@ -49,6 +49,10 @@
 
 open Ast
 
+(** The result of evaluating a primitive. If the domain can't represent every possible result, [missing] is a boolean
+    for when the result is one that it can't. The [assumptions] are booleans that can be assumed to be true. *)
+type 'a primop_result = { value : 'a; missing : 'a option; assumptions : 'a list }
+
 module type SAIL_VALUE = sig
   include Extraction.Lattice.SAIL_VALUE
 
@@ -58,7 +62,21 @@ module type SAIL_VALUE = sig
 
   val concrete_ref : t -> id_aux option
 
-  val initial_primops : (t list -> t) Util.StringMap.t
+  (** The target to use the extern bindings of. *)
+  val extern_target : string
+
+  (** Evaluate a primitive, or return [None] if there is no such primitive. *)
+  val primop : Type_check.Env.t -> string -> t list -> t primop_result option
+
+  (** The value of [undefined], and some booleans that can be assumed to be true. *)
+  val undefined : Type_check.Env.t -> typ -> t * t list
+
+  (** The value of a register that isn't initialized, and some booleans that can be assumed to be true. *)
+  val initial_register : Type_check.Env.t -> typ -> t * t list
+
+  (** Which ways to go at a branch on [cond], when [path] is the condition for reaching it, and optionally a note to add
+      to the path. *)
+  val choose_branch : path:cond -> cond:t -> Extraction.Monad.branch list * string option
 end
 
 module AbsValue : SAIL_VALUE
@@ -94,5 +112,15 @@ module Make (L : SAIL_VALUE) : sig
 
   val is_finished : partial_state -> Zinterp.R.value option
 
+  (** The condition for reaching a state. *)
+  val path_condition : partial_state -> L.cond
+
+  (** Anything to report about how a state was reached, such as assertions that failed. *)
+  val notes : partial_state -> string list
+
+  (** Evaluate a single step. This can only be used if the domain never chooses to split a path into several. *)
   val mk_interpreter : inlining:bool -> gstate -> partial_state -> partial_state
+
+  (** Evaluate a single step, returning every state which can follow. *)
+  val step_paths : inlining:bool -> gstate -> partial_state -> partial_state list
 end
