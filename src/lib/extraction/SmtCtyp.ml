@@ -1,7 +1,9 @@
 [@@@warning "-a"]
 open BinInt
 open SmtExp
+open Base
 open Definitions
+open Numbers
 
 type styp =
 | ST_int
@@ -53,6 +55,30 @@ let ctyp_rec cT_fint cT_constant cT_sbits cT_fbits cT_bool = function
 | CT_fbits n -> cT_fbits n
 | CT_bool -> cT_bool
 
+(** val ctyp_eq_dec : (ctyp, ctyp) coq_RelDecision **)
+
+let ctyp_eq_dec x y =
+  match x with
+  | CT_fint n ->
+    (match y with
+     | CT_fint n0 -> decide_rel N.eq_dec n n0
+     | _ -> false)
+  | CT_constant c0 ->
+    (match y with
+     | CT_constant c -> decide_rel Z.eq_dec c0 c
+     | _ -> false)
+  | CT_sbits n ->
+    (match y with
+     | CT_sbits n0 -> decide_rel N.eq_dec n n0
+     | _ -> false)
+  | CT_fbits n ->
+    (match y with
+     | CT_fbits n0 -> decide_rel N.eq_dec n n0
+     | _ -> false)
+  | CT_bool -> (match y with
+                | CT_bool -> true
+                | _ -> false)
+
 (** val is_bits : ctyp -> bool **)
 
 let is_bits = function
@@ -63,12 +89,13 @@ let is_bits = function
 (** val in_signed_range_b : Big_int_Z.big_int -> Big_int_Z.big_int -> bool **)
 
 let in_signed_range_b n i =
-  (&&) (Z.leb (Z.opp (bv_half_modulus n)) i) (Z.ltb i (bv_half_modulus n))
+  (&&) (BinInt.Z.leb (BinInt.Z.opp (bv_half_modulus n)) i)
+    (BinInt.Z.ltb i (bv_half_modulus n))
 
 (** val signed_width : Big_int_Z.big_int -> Big_int_Z.big_int **)
 
 let signed_width c =
-  required_width (Z.abs_N c)
+  required_width (BinInt.Z.abs_N c)
 
 (** val ctyp_sort : ctyp -> sort **)
 

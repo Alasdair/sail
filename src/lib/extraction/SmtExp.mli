@@ -3,7 +3,6 @@ open BinInt
 open BinNat
 open Bool
 open Datatypes
-open List0
 open OptionUtil
 open Base
 open Decidable
@@ -53,10 +52,25 @@ val cmpop_rect : 'a1 -> 'a1 -> 'a1 -> 'a1 -> cmpop -> 'a1
 
 val cmpop_rec : 'a1 -> 'a1 -> 'a1 -> 'a1 -> cmpop -> 'a1
 
+type sort =
+| SBool
+| SBitVec of Big_int_Z.big_int
+| SSbv of Big_int_Z.big_int
+
+val sort_rect :
+  'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort ->
+  'a1
+
+val sort_rec :
+  'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort ->
+  'a1
+
+val sort_eq_dec : (sort, sort) coq_RelDecision
+
 type exp =
 | Bool_lit of bool
 | Bitvec_lit of Big_int_Z.big_int * bv
-| Var of Big_int_Z.big_int
+| Var of Big_int_Z.big_int * sort
 | Not of exp
 | And of exp * exp
 | Or of exp * exp
@@ -75,26 +89,26 @@ type exp =
 
 val exp_rect :
   (bool -> 'a1) -> (Big_int_Z.big_int -> bv -> 'a1) -> (Big_int_Z.big_int ->
-  'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp ->
-  'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp ->
-  'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 -> 'a1) ->
-  (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp -> 'a1 -> exp
-  -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (Big_int_Z.big_int
-  -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
-  (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
+  sort -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 ->
+  'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp -> 'a1
+  -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1
+  -> 'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
   (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) -> (exp ->
   'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> 'a1) ->
   exp -> 'a1
 
 val exp_rec :
   (bool -> 'a1) -> (Big_int_Z.big_int -> bv -> 'a1) -> (Big_int_Z.big_int ->
-  'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp ->
-  'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp ->
-  'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 -> 'a1) ->
-  (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp -> 'a1 -> exp
-  -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (Big_int_Z.big_int
-  -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
-  (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
+  sort -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 ->
+  'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp -> 'a1
+  -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+  (Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1
+  -> 'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
   (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) -> (exp ->
   'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> 'a1) ->
   exp -> 'a1
@@ -114,24 +128,15 @@ val sval_rec :
   (bool -> 'a1) -> (Big_int_Z.big_int -> bv -> 'a1) -> (Big_int_Z.big_int ->
   bv -> bv -> 'a1) -> sval -> 'a1
 
-type sort =
-| SBool
-| SBitVec of Big_int_Z.big_int
-| SSbv of Big_int_Z.big_int
-
-val sort_rect :
-  'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort ->
-  'a1
-
-val sort_rec :
-  'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort ->
-  'a1
-
-val sort_eq_dec : (sort, sort) coq_RelDecision
-
 val sort_of : sval -> sort
 
-type env = sval list
+type env = { env_val : (Big_int_Z.big_int -> sort -> sval) }
+
+val env_val : env -> Big_int_Z.big_int -> sort -> sval
+
+val default_sval : sort -> sval
+
+val default_env : env
 
 val as_bool : sval -> bool option
 
@@ -154,3 +159,5 @@ val eval_cmpop : cmpop -> Big_int_Z.big_int -> bv -> bv -> bool
 val eval_eq : sval -> sval -> bool option
 
 val eval : env -> exp -> sval option
+
+val default_exp : sort -> exp

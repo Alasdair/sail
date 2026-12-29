@@ -335,7 +335,7 @@ module Verified = struct
         ( Bv n,
           if n = 0 then None else Some (Bitvec_lit (Sail_lib.to_bits (Z.of_int n) b.Extraction.Definitions.bv_unsigned))
         )
-    | V.Var x -> args.(Z.to_int x)
+    | V.Var (x, _) -> args.(Z.to_int x)
     | V.Not e -> (Bool, Some (Fn ("not", [bool e])))
     | V.And (e1, e2) -> (Bool, Some (Fn ("and", [bool e1; bool e2])))
     | V.Or (e1, e2) -> (Bool, Some (Fn ("or", [bool e1; bool e2])))
@@ -637,7 +637,11 @@ module Make (Config : CONFIG) (Primop_gen : PRIMOP_GEN) = struct
         (* Literal arguments are passed to the generator directly, so the
            verified optimiser can fold them. *)
         let vars =
-          List.mapi (fun i arg -> match literal_arg arg with Some e -> e | None -> V.Var (Z.of_int i)) args
+          List.mapi
+            (fun i (arg, vctyp) ->
+              match literal_arg arg with Some e -> e | None -> V.Var (Z.of_int i, VC.ctyp_sort vctyp)
+            )
+            (List.combine args ctyps)
         in
         match gen (may_overflow ret_ctyp) ctyps ret_vctyp vars with
         | VG.Ok (exp, checks) ->

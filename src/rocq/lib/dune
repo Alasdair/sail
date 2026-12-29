@@ -41,6 +41,12 @@
   Smt.SmtOpt
   Smt.SmtRegistry
   Semantics
+  Symex.SymClassical
+  Symex.SymDomain
+  Symex.SymOracle
+  Symex.SymPrims
+  Symex.SymTerm
+  Symex.SymValue
   Tactics
   TypeAnnot
   ValueType

@@ -31,5 +31,7 @@ doc: build
 		--with-footer $(COQDOCJS)/footer.html \
 		--directory doc \
 		_build/default/lib/*.v \
-		_build/default/lib/Domain/*.v
+		_build/default/lib/Domain/*.v \
+		_build/default/lib/Smt/*.v \
+		_build/default/lib/Symex/*.v
 	cp -r $(COQDOCJS)/resources doc/resources

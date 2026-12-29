@@ -8,3 +8,8 @@ type coq_Qc = { this : coq_Q }
 
 let coq_Q2Qc q =
   { this = (coq_Qred q) }
+
+(** val coq_Qc_eq_dec : coq_Qc -> coq_Qc -> bool **)
+
+let coq_Qc_eq_dec x y =
+  coq_Qeq_dec x.this y.this

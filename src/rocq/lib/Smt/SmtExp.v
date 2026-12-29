@@ -92,11 +92,22 @@ Inductive cmpop :=
   | Bvslt
   | Bvsle.
 
+(** Sorts of SMT terms. *)
+Inductive sort :=
+  | SBool
+  | SBitVec (n : N)
+  | SSbv (n : N).
+
+Global Instance sort_eq_dec : EqDecision sort.
+Proof. solve_decision. Defined.
+
 Inductive exp :=
   | Bool_lit (b : bool)
   | Bitvec_lit (n : N) (b : bv n)
-  (** Variables are numbered, and bound by the caller. *)
-  | Var (x : nat)
+  (** Variables are numbered, and bound by the caller. Each occurrence carries
+      its sort, as a declared constant would in SMT-LIB, so the sort of a term
+      does not depend on the environment. *)
+  | Var (x : nat) (srt : sort)
   | Not (e : exp)
   | And (e1 e2 : exp)
   | Or (e1 e2 : exp)
@@ -133,15 +144,6 @@ Inductive sval :=
   | Bv (n : N) (b : bv n)
   | Sbv (n : N) (w : bv (required_width n)) (b : bv n).
 
-(** Sorts of SMT terms. *)
-Inductive sort :=
-  | SBool
-  | SBitVec (n : N)
-  | SSbv (n : N).
-
-Global Instance sort_eq_dec : EqDecision sort.
-Proof. solve_decision. Defined.
-
 Definition sort_of (v : sval) : sort :=
   match v with
   | Bool _ => SBool
@@ -149,8 +151,24 @@ Definition sort_of (v : sval) : sort :=
   | Sbv n _ _ => SSbv n
   end.
 
-(** Variable environments map variable [x] to the [x]th element. *)
-Definition env := list sval.
+(** Variable environments give a value to every variable, which always has the
+sort of the variable. A variable is identified by both its number and its sort,
+so [Var x s1] and [Var x s2] are unrelated when [s1 ≠ s2]. *)
+Record env := {
+  env_val : nat → sort → sval;
+  env_val_sort : ∀ x srt, sort_of (env_val x srt) = srt
+}.
+
+Definition default_sval (srt : sort) : sval :=
+  match srt with
+  | SBool => Bool false
+  | SBitVec n => Bv n (Z_to_bv n 0)
+  | SSbv n => Sbv n (Z_to_bv _ 0) (Z_to_bv n 0)
+  end.
+
+(** The environment where every variable has a default value. *)
+Definition default_env : env.
+Proof. refine {| env_val := λ _, default_sval |}. abstract (by intros _ []). Defined.
 
 Definition as_bool (v : sval) : option bool :=
   match v with
@@ -245,12 +263,12 @@ Local Notation "x ← y ; z" := (option_bind y (λ x, z))
 Local Notation "m ≫= f" := (option_bind m f) (at level 60, right associativity, only parsing).
 
 (** [eval ρ e] evaluates [e] in the environment [ρ]. It returns [None] if [e]
-    is ill-sorted, or contains a variable not bound by [ρ]. *)
+    is ill-sorted. *)
 Fixpoint eval (ρ : env) (e : exp) : option sval :=
   match e with
   | Bool_lit b => Some (Bool b)
   | Bitvec_lit n b => Some (Bv n b)
-  | Var x => nth_error ρ x
+  | Var x srt => Some (env_val ρ x srt)
   | Not e =>
       b ← eval ρ e ≫= as_bool;
       Some (Bool (negb b))
@@ -326,3 +344,59 @@ Fixpoint eval (ρ : env) (e : exp) : option sval :=
       | _ => None
       end
   end.
+
+(** ** Default values *)
+
+(** A term for the default value of a sort. *)
+Definition default_exp (srt : sort) : exp :=
+  match srt with
+  | SBool => Bool_lit false
+  | SBitVec n => Bitvec_lit n (Z_to_bv n 0)
+  | SSbv n => Sbv_mk (Bitvec_lit _ (Z_to_bv (required_width n) 0)) (Bitvec_lit n (Z_to_bv n 0))
+  end.
+
+(** ** Holds predicate *)
+
+(** An SMT expression [e] holds if it evaluates to true. *)
+Definition holds (ρ : env) (g : exp) : Prop := eval ρ g = Some (Bool true).
+
+Lemma holds_and ρ a b : holds ρ (And a b) ↔ holds ρ a ∧ holds ρ b.
+Proof.
+  unfold holds. cbn [eval]. unfold option_bind.
+  destruct (eval ρ a) as [[[]| |]|], (eval ρ b) as [[[]| |]|]; simpl;
+    split; try (intros [? ?]); intros; try done; congruence.
+Qed.
+
+Lemma holds_not ρ a : holds ρ (Not a) ↔ eval ρ a = Some (Bool false).
+Proof.
+  unfold holds. cbn [eval]. unfold option_bind.
+  destruct (eval ρ a) as [[[]| |]|]; simpl; split; intros; try done; congruence.
+Qed.
+
+Lemma holds_eq ρ a b : holds ρ (Eq a b) ↔ ∃ v, eval ρ a = Some v ∧ eval ρ b = Some v.
+Proof.
+  unfold holds. cbn [eval]. unfold option_bind. split.
+  - destruct (eval ρ a) as [x|]; [| done]. destruct (eval ρ b) as [y|]; [| done]. intros H.
+    exists x. split; [done |]. f_equal.
+    destruct x, y; simpl in H; try done.
+    + injection H as H. by apply Bool.eqb_prop in H as ->.
+    + destruct (decide _) as [->|]; [| done]. injection H as H.
+      apply bool_decide_eq_true, bv_eq in H. by subst.
+    + destruct (decide _) as [->|]; [| done]. injection H as H.
+      apply andb_true_iff in H as [H1 H2].
+      apply bool_decide_eq_true, bv_eq in H1. apply bool_decide_eq_true, bv_eq in H2. by subst.
+  - intros (v & -> & ->). destruct v; simpl.
+    + by rewrite Bool.eqb_reflx.
+    + rewrite decide_True by done. simpl. by rewrite bool_decide_true.
+    + rewrite decide_True by done. simpl. by rewrite !bool_decide_true.
+Qed.
+
+Lemma holds_or ρ a b : (∃ x, eval ρ a = Some (Bool x)) → (∃ y, eval ρ b = Some (Bool y)) →
+  holds ρ (Or a b) ↔ holds ρ a ∨ holds ρ b.
+Proof.
+  unfold holds. cbn [eval]. unfold option_bind. intros [x ->] [y ->]. simpl.
+  destruct x, y; simpl; split; intros H; auto; try (by destruct H); congruence.
+Qed.
+
+Lemma holds_false ρ : ¬ holds ρ (Bool_lit false).
+Proof. unfold holds. simpl. congruence. Qed.

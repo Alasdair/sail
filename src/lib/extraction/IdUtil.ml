@@ -39,6 +39,23 @@ module Aux =
   let id_aux_eqdecb =
     { SailBase.eqb = eqb }
 
+  (** val ltb : t -> t -> bool **)
+
+  let ltb id1 id2 =
+    match id1 with
+    | And_bool -> false
+    | Or_bool -> (match id2 with
+                  | And_bool -> true
+                  | _ -> false)
+    | Id s1 -> (match id2 with
+                | Id s2 -> ltb s1 s2
+                | _ -> true)
+    | Operator s1 ->
+      (match id2 with
+       | Id _ -> false
+       | Operator s2 -> ltb s1 s2
+       | _ -> true)
+
   (** val encode_id_aux : t -> Big_int_Z.big_int **)
 
   let encode_id_aux = function
@@ -111,6 +128,11 @@ module Aux =
 
   let id_aux_countable =
     { encode = encode_id_aux; decode = decode_id_aux }
+
+  (** val compare : t -> t -> comparison **)
+
+  let compare x y =
+    if eqb x y then Eq else if ltb x y then Lt else Gt
  end
 
 (** val id_eqb : id -> id -> bool **)

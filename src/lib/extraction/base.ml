@@ -1,4 +1,5 @@
 [@@@warning "-a"]
+open Datatypes
 
 type __ = Obj.t
 let __ = let rec f _ = Obj.repr f in Obj.repr f
@@ -27,6 +28,12 @@ let rec zip_with f l1 l2 =
     (match l2 with
      | [] -> []
      | x2 :: l4 -> (f x1 x2) :: (zip_with f l3 l4))
+
+(** val prod_map :
+    ('a1 -> 'a2) -> ('a3 -> 'a4) -> ('a1 * 'a3) -> 'a2 * 'a4 **)
+
+let prod_map f g p =
+  ((f (fst p)), (g (snd p)))
 
 type 'a coq_Empty = 'a
 
@@ -79,6 +86,11 @@ let fmap fMap x x0 =
   Obj.magic fMap __ __ x x0
 
 type 'm coq_OMap = __ -> __ -> (__ -> __ option) -> 'm -> 'm
+
+(** val omap : 'a1 coq_OMap -> ('a2 -> 'a3 option) -> 'a1 -> 'a1 **)
+
+let omap oMap x x0 =
+  Obj.magic oMap __ __ x x0
 
 type ('k, 'a, 'm) coq_Lookup = 'k -> 'm -> 'a option
 

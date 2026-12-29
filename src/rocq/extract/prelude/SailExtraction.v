@@ -75,6 +75,8 @@ From Sail Require Smt.SmtIndex.
 From Sail Require Smt.SmtConv.
 From Sail Require Smt.SmtOpt.
 From Sail Require Smt.SmtRegistry.
+From Sail Require Symex.SymDomain.
+From Sail Require Symex.SymOracle.
 From Sail Require Import ValueType.
 From Sail Require Import Domain.TransferBitvectorInterval.
 From Sail Require ZAst.
@@ -103,6 +105,8 @@ Separate Extraction
   Smt.SmtConv
   Smt.SmtOpt
   Smt.SmtRegistry
+  Symex.SymDomain.SymDomain
+  Symex.SymOracle
   TransferBitvectorInterval.Ops
   ZAst.ExpBuilder
   ZAst.Make

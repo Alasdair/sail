@@ -193,4 +193,7 @@ Section eval.
   Lemma eval_unop op e n (x : bv n) :
     eval ρ e = Some (Bv n x) → eval ρ (Unop op e) = Some (Bv n (eval_unop op x)).
   Proof. simpl. by intros ->. Qed.
+
+  Lemma eval_default_exp srt : eval ρ (default_exp srt) = Some (default_sval srt).
+  Proof. destruct srt; [done.. |]. cbn. by rewrite bvn_to_bv_self. Qed.
 End eval.

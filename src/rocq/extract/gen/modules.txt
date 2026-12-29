@@ -6,6 +6,7 @@ Ast
 Basics
 BinInt
 BinNat
+BinNums
 BinPos
 Bit
 BitList
@@ -58,8 +59,13 @@ SmtIndex
 SmtConv
 SmtOpt
 SmtRegistry
+SmtSpec
 Specif
 String0
+SymDomain
+SymOracle
+SymPrims
+SymTerm
 TransferBitvectorInterval
 TypeAnnot
 ValueType
@@ -74,8 +80,10 @@ fin_maps
 fin_sets
 gmap
 list_basics
+list_misc
 list_monad
 list_numbers
 mapset
 numbers
 option
+strings

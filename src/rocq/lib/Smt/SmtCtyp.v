@@ -62,6 +62,9 @@ Inductive ctyp :=
   | CT_fbits (n : N)
   | CT_bool.
 
+Global Instance ctyp_eq_dec : EqDecision ctyp.
+Proof. solve_decision. Defined.
+
 Definition subtyp (t : ctyp) (t_s : styp) : Prop :=
   match t_s, t with
   | ST_int, (CT_fint _ | CT_constant _) => True

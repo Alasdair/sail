@@ -1,8 +1,20 @@
 [@@@warning "-a"]
+open List0
 open Base
 
 module Coq_list =
  struct
+  (** val list_insert : (Big_int_Z.big_int, 'a1, 'a1 list) coq_Insert **)
+
+  let rec list_insert i y = function
+  | [] -> []
+  | x :: l0 ->
+    ((fun fO fS n -> if Big_int_Z.sign_big_int n <= 0 then fO ()
+  else fS (Big_int_Z.pred_big_int n))
+       (fun _ -> y :: l0)
+       (fun i0 -> x :: (insert list_insert i0 y l0))
+       i)
+
   (** val list_filter : ('a1 -> coq_Decision) -> 'a1 list -> 'a1 list **)
 
   let rec list_filter x = function
@@ -26,4 +38,10 @@ module Coq_list =
   let rec foldl f a = function
   | [] -> a
   | x :: l0 -> foldl f (f a x) l0
+
+  (** val list_eq_dec :
+      ('a1, 'a1) coq_RelDecision -> ('a1 list, 'a1 list) coq_RelDecision **)
+
+  let list_eq_dec =
+    list_eq_dec
  end

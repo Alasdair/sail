@@ -5,6 +5,7 @@ open BinPos
 open Compare_dec
 open Datatypes
 open PeanoNat
+open Qcanon
 open Base
 
 module Nat :
@@ -36,3 +37,5 @@ module Z :
  sig
   val eq_dec : (Big_int_Z.big_int, Big_int_Z.big_int) coq_RelDecision
  end
+
+val coq_Qc_eq_dec : (coq_Qc, coq_Qc) coq_RelDecision

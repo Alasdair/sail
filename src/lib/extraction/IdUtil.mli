@@ -18,6 +18,8 @@ module Aux :
 
   val id_aux_eqdecb : t coq_EqDecb
 
+  val ltb : t -> t -> bool
+
   val encode_id_aux : t -> Big_int_Z.big_int
 
   val decode_id_aux : Big_int_Z.big_int -> t option
@@ -27,6 +29,8 @@ module Aux :
   val eq_eqdec : (t, t) coq_RelDecision
 
   val id_aux_countable : t coq_Countable
+
+  val compare : t -> t -> comparison
  end
 
 val id_eqb : id -> id -> bool

@@ -188,6 +188,31 @@ Definition generator : Type := bool → list ctyp → ctyp → list exp → gen 
 Definition has_sort (env : env) (e : exp) (srt : sort) : Prop :=
   ∃ s, eval env e = Some s ∧ sort_of s = srt.
 
+(** A variable is well-sorted in every environment. *)
+Lemma has_sort_var ρ x srt : has_sort ρ (Var x srt) srt.
+Proof. eexists. split; [done | apply env_val_sort]. Qed.
+
+Lemma sort_bool ρ a : has_sort ρ a SBool → ∃ x, eval ρ a = Some (Bool x).
+Proof. intros ([] & Ha & ?); try done. eauto. Qed.
+
+Lemma sort_lit ρ b : has_sort ρ (Bool_lit b) SBool.
+Proof. by eexists. Qed.
+
+Lemma sort_not ρ a : has_sort ρ a SBool → has_sort ρ (Not a) SBool.
+Proof. intros ([] & Ha & ?); try done. eexists. simpl. by rewrite Ha. Qed.
+
+Lemma sort_and ρ a b : has_sort ρ a SBool → has_sort ρ b SBool → has_sort ρ (And a b) SBool.
+Proof. intros ([] & Ha & ?) ([] & Hb & ?); try done. eexists. simpl. by rewrite Ha, Hb. Qed.
+
+Lemma sort_or ρ a b : has_sort ρ a SBool → has_sort ρ b SBool → has_sort ρ (Or a b) SBool.
+Proof. intros ([] & Ha & ?) ([] & Hb & ?); try done. eexists. simpl. by rewrite Ha, Hb. Qed.
+
+Lemma sort_eq ρ a b srt : has_sort ρ a srt → has_sort ρ b srt → has_sort ρ (Eq a b) SBool.
+Proof.
+  intros (x & Ha & Hx) (y & Hb & Hy). unfold has_sort. cbn [eval]. rewrite Ha, Hb. simpl. subst srt.
+  destruct x, y; simpl in *; try done; simplify_eq; rewrite ?decide_True by done; by eexists.
+Qed.
+
 (** The generated expression has the sort of [rt], and every check is a
 well-sorted boolean. *)
 Definition result_wf (env : env) (rt : ctyp) (e : exp) (cs : list exp) : Prop :=

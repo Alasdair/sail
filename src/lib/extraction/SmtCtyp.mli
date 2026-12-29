@@ -1,7 +1,9 @@
 [@@@warning "-a"]
 open BinInt
 open SmtExp
+open Base
 open Definitions
+open Numbers
 
 type styp =
 | ST_int
@@ -28,6 +30,8 @@ val ctyp_rec :
   (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) ->
   (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> 'a1 -> ctyp ->
   'a1
+
+val ctyp_eq_dec : (ctyp, ctyp) coq_RelDecision
 
 val is_bits : ctyp -> bool
 

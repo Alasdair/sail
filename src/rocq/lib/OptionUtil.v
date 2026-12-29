@@ -192,6 +192,22 @@ Proof.
     reflexivity.
 Qed.
 
+Lemma option_all_map_Some : ∀ {A B} (f : A → option B) {xs : list A} {ys : list B},
+  option_all (map f xs) = Some ys ↔ Forall2 (λ x y, f x = Some y) xs ys.
+Proof.
+  intros A B f xs.
+  induction xs as [| x xs IH]; intros ys; rewrite option_all_is_alt in *; cbn.
+  - split; [intros [= <-]; constructor | inversion 1; reflexivity].
+  - split.
+    + destruct (f x) as [y |] eqn:Hx; [| discriminate].
+      destruct (option_all_alt (map f xs)) as [zs |] eqn:Hxs; [| discriminate].
+      intros [= <-]. constructor; [exact Hx |].
+      apply IH. rewrite option_all_is_alt. exact Hxs.
+    + inversion 1 as [| ? y ? zs Hx Hxs]; subst.
+      apply IH in Hxs. rewrite option_all_is_alt in Hxs.
+      rewrite Hx, Hxs. reflexivity.
+Qed.
+
 Definition option_is {A} (f : A → bool) (o : option A) : bool :=
   match o with
   | Some x => f x

@@ -3,7 +3,6 @@ open BinInt
 open BinNat
 open Bool
 open Datatypes
-open List0
 open OptionUtil
 open Base
 open Decidable
@@ -107,10 +106,48 @@ let cmpop_rec bvult bvule bvslt bvsle = function
 | Bvslt -> bvslt
 | Bvsle -> bvsle
 
+type sort =
+| SBool
+| SBitVec of Big_int_Z.big_int
+| SSbv of Big_int_Z.big_int
+
+(** val sort_rect :
+    'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort
+    -> 'a1 **)
+
+let sort_rect sBool sBitVec sSbv = function
+| SBool -> sBool
+| SBitVec n -> sBitVec n
+| SSbv n -> sSbv n
+
+(** val sort_rec :
+    'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort
+    -> 'a1 **)
+
+let sort_rec sBool sBitVec sSbv = function
+| SBool -> sBool
+| SBitVec n -> sBitVec n
+| SSbv n -> sSbv n
+
+(** val sort_eq_dec : (sort, sort) coq_RelDecision **)
+
+let sort_eq_dec x y =
+  match x with
+  | SBool -> (match y with
+              | SBool -> true
+              | _ -> false)
+  | SBitVec n ->
+    (match y with
+     | SBitVec n0 -> decide_rel N.eq_dec n n0
+     | _ -> false)
+  | SSbv n -> (match y with
+               | SSbv n0 -> decide_rel N.eq_dec n n0
+               | _ -> false)
+
 type exp =
 | Bool_lit of bool
 | Bitvec_lit of Big_int_Z.big_int * bv
-| Var of Big_int_Z.big_int
+| Var of Big_int_Z.big_int * sort
 | Not of exp
 | And of exp * exp
 | Or of exp * exp
@@ -129,11 +166,11 @@ type exp =
 
 (** val exp_rect :
     (bool -> 'a1) -> (Big_int_Z.big_int -> bv -> 'a1) -> (Big_int_Z.big_int
-    -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
-    (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
-    (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 ->
-    'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp ->
-    'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+    -> sort -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 ->
+    'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 ->
+    'a1) -> (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp
+    -> 'a1 -> 'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop ->
+    exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
     (Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp ->
     'a1 -> 'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 ->
     'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
@@ -143,7 +180,7 @@ type exp =
 let rec exp_rect bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp concat extract zeroExtend signExtend sbv_mk sbv_len sbv_contents = function
 | Bool_lit b -> bool_lit b
 | Bitvec_lit (n, b) -> bitvec_lit n b
-| Var x -> var x
+| Var (x, srt) -> var x srt
 | Not e0 ->
   not e0
     (exp_rect bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp
@@ -235,11 +272,11 @@ let rec exp_rect bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp co
 
 (** val exp_rec :
     (bool -> 'a1) -> (Big_int_Z.big_int -> bv -> 'a1) -> (Big_int_Z.big_int
-    -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
-    (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
-    (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp -> 'a1 ->
-    'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop -> exp ->
-    'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
+    -> sort -> 'a1) -> (exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 ->
+    'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 ->
+    'a1) -> (exp -> 'a1 -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (unop -> exp
+    -> 'a1 -> 'a1) -> (binop -> exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (cmpop ->
+    exp -> 'a1 -> exp -> 'a1 -> 'a1) -> (exp -> 'a1 -> exp -> 'a1 -> 'a1) ->
     (Big_int_Z.big_int -> Big_int_Z.big_int -> Big_int_Z.big_int -> exp ->
     'a1 -> 'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 ->
     'a1) -> (Big_int_Z.big_int -> Big_int_Z.big_int -> exp -> 'a1 -> 'a1) ->
@@ -249,7 +286,7 @@ let rec exp_rect bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp co
 let rec exp_rec bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp concat extract zeroExtend signExtend sbv_mk sbv_len sbv_contents = function
 | Bool_lit b -> bool_lit b
 | Bitvec_lit (n, b) -> bitvec_lit n b
-| Var x -> var x
+| Var (x, srt) -> var x srt
 | Not e0 ->
   not e0
     (exp_rec bool_lit bitvec_lit var not and0 or0 eq ite unop0 binop0 cmp
@@ -367,44 +404,6 @@ let sval_rec bool bv0 sbv = function
 | Bv (n, b) -> bv0 n b
 | Sbv (n, w, b) -> sbv n w b
 
-type sort =
-| SBool
-| SBitVec of Big_int_Z.big_int
-| SSbv of Big_int_Z.big_int
-
-(** val sort_rect :
-    'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort
-    -> 'a1 **)
-
-let sort_rect sBool sBitVec sSbv = function
-| SBool -> sBool
-| SBitVec n -> sBitVec n
-| SSbv n -> sSbv n
-
-(** val sort_rec :
-    'a1 -> (Big_int_Z.big_int -> 'a1) -> (Big_int_Z.big_int -> 'a1) -> sort
-    -> 'a1 **)
-
-let sort_rec sBool sBitVec sSbv = function
-| SBool -> sBool
-| SBitVec n -> sBitVec n
-| SSbv n -> sSbv n
-
-(** val sort_eq_dec : (sort, sort) coq_RelDecision **)
-
-let sort_eq_dec x y =
-  match x with
-  | SBool -> (match y with
-              | SBool -> true
-              | _ -> false)
-  | SBitVec n ->
-    (match y with
-     | SBitVec n0 -> decide_rel N.eq_dec n n0
-     | _ -> false)
-  | SSbv n -> (match y with
-               | SSbv n0 -> decide_rel N.eq_dec n n0
-               | _ -> false)
-
 (** val sort_of : sval -> sort **)
 
 let sort_of = function
@@ -412,7 +411,26 @@ let sort_of = function
 | Bv (n, _) -> SBitVec n
 | Sbv (n, _, _) -> SSbv n
 
-type env = sval list
+type env = { env_val : (Big_int_Z.big_int -> sort -> sval) }
+
+(** val env_val : env -> Big_int_Z.big_int -> sort -> sval **)
+
+let env_val e =
+  e.env_val
+
+(** val default_sval : sort -> sval **)
+
+let default_sval = function
+| SBool -> Bool false
+| SBitVec n -> Bv (n, (coq_Z_to_bv n Big_int_Z.zero_big_int))
+| SSbv n ->
+  Sbv (n, (coq_Z_to_bv (required_width n) Big_int_Z.zero_big_int),
+    (coq_Z_to_bv n Big_int_Z.zero_big_int))
+
+(** val default_env : env **)
+
+let default_env =
+  { env_val = (fun _ -> default_sval) }
 
 (** val as_bool : sval -> bool option **)
 
@@ -530,7 +548,7 @@ let eval_eq v1 v2 =
 let rec eval _UU03c1_ = function
 | Bool_lit b -> Some (Bool b)
 | Bitvec_lit (n, b) -> Some (Bv (n, b))
-| Var x -> nth_error _UU03c1_ x
+| Var (x, srt) -> Some (_UU03c1_.env_val x srt)
 | Not e0 ->
   option_bind (option_bind (eval _UU03c1_ e0) as_bool) (fun b -> Some (Bool
     (negb b)))
@@ -636,3 +654,13 @@ let rec eval _UU03c1_ = function
                 | Sbv (n, _, x) -> Some (Bv (n, x))
                 | _ -> None)
    | None -> None)
+
+(** val default_exp : sort -> exp **)
+
+let default_exp = function
+| SBool -> Bool_lit false
+| SBitVec n -> Bitvec_lit (n, (coq_Z_to_bv n Big_int_Z.zero_big_int))
+| SSbv n ->
+  Sbv_mk ((Bitvec_lit ((required_width n),
+    (coq_Z_to_bv (required_width n) Big_int_Z.zero_big_int))), (Bitvec_lit
+    (n, (coq_Z_to_bv n Big_int_Z.zero_big_int))))

@@ -114,7 +114,7 @@ Definition step (e : exp) : exp :=
 (** Terms without variables. *)
 Fixpoint closed (e : exp) : bool :=
   match e with
-  | Var _ => false
+  | Var _ _ => false
   | Bool_lit _ | Bitvec_lit _ _ => true
   | Not e | Unop _ e | Extract _ _ _ e | ZeroExtend _ _ e | SignExtend _ _ e
   | Sbv_len e | Sbv_contents e => closed e
@@ -130,7 +130,7 @@ such terms. Shifting by exactly the width is common, e.g. in the mask
 for a full-length bitvector. *)
 Fixpoint small_shifts (e : exp) : bool :=
   match e with
-  | Var _ | Bool_lit _ | Bitvec_lit _ _ => true
+  | Var _ _ | Bool_lit _ | Bitvec_lit _ _ => true
   | Binop (Bvshl | Bvlshr | Bvashr) e1 e2 =>
       small_shifts e1 &&
       match e2 with
@@ -148,15 +148,87 @@ Fixpoint small_shifts (e : exp) : bool :=
 its value. *)
 Definition fold (e : exp) : exp :=
   match e with
-  | Bool_lit _ | Bitvec_lit _ _ | Var _ => e
+  | Bool_lit _ | Bitvec_lit _ _ | Var _ _ => e
   | _ =>
       if closed e && small_shifts e then
-        match eval [] e with
+        match eval default_env e with
         | Some (Bool b) => Bool_lit b
         | Some (Bv n x) => Bitvec_lit n x
         | _ => e
         end
       else e
+  end.
+
+(** ** Boolean connectives
+
+[opt] uses these to rebuild the boolean connectives from simplified arguments.
+Unlike the rules in [step] they are only applied once to each connective, as
+[and_into] has to search the conjunction. *)
+
+Global Instance unop_eq_dec : EqDecision unop. Proof. solve_decision. Defined.
+
+Global Instance binop_eq_dec : EqDecision binop. Proof. solve_decision. Defined.
+
+Global Instance cmpop_eq_dec : EqDecision cmpop. Proof. solve_decision. Defined.
+
+(** A syntactic check for terms being equal, used to remove repeated
+conditions. *)
+Fixpoint exp_eqb (a b : exp) : bool :=
+  match a, b with
+  | Bool_lit x, Bool_lit y => Bool.eqb x y
+  | Bitvec_lit n x, Bitvec_lit m y => N.eqb n m && Z.eqb (bv_unsigned x) (bv_unsigned y)
+  | Var x s, Var y t => Nat.eqb x y && bool_decide (s = t)
+  | Not a, Not b | Sbv_len a, Sbv_len b | Sbv_contents a, Sbv_contents b => exp_eqb a b
+  | And a1 a2, And b1 b2 | Or a1 a2, Or b1 b2 | Eq a1 a2, Eq b1 b2 | Concat a1 a2, Concat b1 b2
+  | Sbv_mk a1 a2, Sbv_mk b1 b2 => exp_eqb a1 b1 && exp_eqb a2 b2
+  | Ite a1 a2 a3, Ite b1 b2 b3 => exp_eqb a1 b1 && exp_eqb a2 b2 && exp_eqb a3 b3
+  | Unop o a, Unop p b => bool_decide (o = p) && exp_eqb a b
+  | Binop o a1 a2, Binop p b1 b2 => bool_decide (o = p) && exp_eqb a1 b1 && exp_eqb a2 b2
+  | Cmp o a1 a2, Cmp p b1 b2 => bool_decide (o = p) && exp_eqb a1 b1 && exp_eqb a2 b2
+  | Extract i j w a, Extract i' j' w' b => N.eqb i i' && N.eqb j j' && N.eqb w w' && exp_eqb a b
+  | ZeroExtend w k a, ZeroExtend w' k' b | SignExtend w k a, SignExtend w' k' b =>
+      N.eqb w w' && N.eqb k k' && exp_eqb a b
+  | _, _ => false
+  end.
+
+Lemma exp_eqb_eq a : ∀ b, exp_eqb a b = true → a = b.
+Proof.
+  induction a; intros []; try done; cbn [exp_eqb]; rewrite ?andb_true_iff, ?bool_decide_eq_true, ?N.eqb_eq, ?Nat.eqb_eq;
+    intros H; repeat match goal with H : _ ∧ _ |- _ => destruct H end; subst; try (f_equal; auto; fail).
+  - by apply Bool.eqb_prop in H as ->.
+  - f_equal. by apply bv_eq, Z.eqb_eq.
+Qed.
+
+(** Whether [x] is one of the conditions in the conjunction [e]. *)
+Fixpoint occurs (x e : exp) : bool :=
+  exp_eqb x e || match e with And a b => occurs x a || occurs x b | _ => false end.
+
+(** The conjunction of [a] and [b], without repeating conditions in [b]. *)
+Fixpoint and_into (a b : exp) : exp :=
+  if occurs a b then b
+  else match a with And x y => and_into x (and_into y b) | _ => And a b end.
+
+Definition mk_not (a : exp) : exp :=
+  match a with
+  | Bool_lit b => Bool_lit (negb b)
+  | Not c => c
+  | _ => Not a
+  end.
+
+Definition mk_and (a b : exp) : exp :=
+  match a, b with
+  | Bool_lit true, _ => b
+  | _, Bool_lit true => a
+  | Bool_lit false, _ | _, Bool_lit false => Bool_lit false
+  | _, _ => and_into a b
+  end.
+
+Definition mk_or (a b : exp) : exp :=
+  match a, b with
+  | Bool_lit false, _ => b
+  | _, Bool_lit false => a
+  | Bool_lit true, _ | _, Bool_lit true => Bool_lit true
+  | _, _ => Or a b
   end.
 
 (** Rules can enable each other at the root, e.g. removing a mask
@@ -171,10 +243,10 @@ Fixpoint steps (fuel : nat) (e : exp) : exp :=
 Fixpoint opt (e : exp) : exp :=
   steps 4
     match e with
-    | Bool_lit _ | Bitvec_lit _ _ | Var _ => e
-    | Not e => Not (opt e)
-    | And e1 e2 => And (opt e1) (opt e2)
-    | Or e1 e2 => Or (opt e1) (opt e2)
+    | Bool_lit _ | Bitvec_lit _ _ | Var _ _ => e
+    | Not e => mk_not (opt e)
+    | And e1 e2 => mk_and (opt e1) (opt e2)
+    | Or e1 e2 => mk_or (opt e1) (opt e2)
     | Eq e1 e2 => Eq (opt e1) (opt e2)
     | Ite c t f => Ite (opt c) (opt t) (opt f)
     | Unop op e => Unop op (opt e)
@@ -460,7 +532,7 @@ Section sound.
   Proof.
     intros H. unfold fold. destruct e; try exact H.
     all: destruct (closed _) eqn:Hc; [| exact H]; destruct (small_shifts _); [| exact H].
-    all: cbn [andb]; rewrite <- (eval_closed _ [] Hc), H; destruct s; done.
+    all: cbn [andb]; rewrite <- (eval_closed _ default_env Hc), H; destruct s; done.
   Qed.
 
   Lemma step_sound e s : eval env e = Some s → eval env (step e) = Some s.
@@ -488,6 +560,64 @@ Section sound.
   Lemma steps_sound fuel e s : eval env e = Some s → eval env (steps fuel e) = Some s.
   Proof. revert e. induction fuel; intros e H; simpl; [done |]. by apply IHfuel, step_sound, fold_sound. Qed.
 
+  Lemma occurs_implied x e y : occurs x e = true → eval env e = Some (Bool y) →
+    ∃ z, eval env x = Some (Bool z) ∧ (y = true → z = true).
+  Proof.
+    revert y. induction e; intros y; cbn [occurs]; rewrite ?orb_false_r, ?orb_true_iff;
+      try (intros <-%exp_eqb_eq He; by exists y).
+    intros [<-%exp_eqb_eq | [H | H]] He; [by exists y | |];
+      cbn [eval] in He; unfold option_bind in He;
+      destruct (eval env e1) as [[a | |]|]; simpl in He; try done;
+      destruct (eval env e2) as [[b | |]|]; simpl in He; try done; injection He as <-.
+    - destruct (IHe1 a H eq_refl) as (z & Hz & Hi). exists z. split; [done |]. by intros [? _]%andb_true_iff; apply Hi.
+    - destruct (IHe2 b H eq_refl) as (z & Hz & Hi). exists z. split; [done |]. by intros [_ ?]%andb_true_iff; apply Hi.
+  Qed.
+
+  Lemma eval_And a b x y : eval env a = Some (Bool x) → eval env b = Some (Bool y) →
+    eval env (And a b) = Some (Bool (x && y)).
+  Proof. intros Ha Hb. simpl. by rewrite Ha, Hb. Qed.
+
+  Lemma eval_and_into a : ∀ b x y, eval env a = Some (Bool x) → eval env b = Some (Bool y) →
+    eval env (and_into a b) = Some (Bool (x && y)).
+  Proof.
+    induction a; intros b0 x0 y0 Ha Hb; cbn [and_into];
+      destruct (occurs _ b0) eqn:Ho;
+      try (destruct (occurs_implied _ _ _ Ho Hb) as (z & Hz & Hi); rewrite Ha in Hz; injection Hz as <-;
+           rewrite Hb; destruct x0, y0; try done; by specialize (Hi eq_refl));
+      try (exact (eval_And _ _ _ _ Ha Hb)).
+    cbn [eval] in Ha. unfold option_bind in Ha.
+    destruct (eval env a1) as [[u | |]|]; simpl in Ha; try done.
+    destruct (eval env a2) as [[v | |]|]; simpl in Ha; try done. injection Ha as <-.
+    rewrite (IHa1 _ u (v && y0)); [by rewrite andb_assoc | done | by apply IHa2].
+  Qed.
+
+  Lemma mk_not_sound a s : eval env (Not a) = Some s → eval env (mk_not a) = Some s.
+  Proof.
+    intros H. destruct a; try exact H. simpl in *.
+    destruct (eval env a) as [[b | |] |]; simpl in *; try discriminate. by rewrite negb_involutive in H.
+  Qed.
+
+  Lemma mk_and_sound a b s : eval env (And a b) = Some s → eval env (mk_and a b) = Some s.
+  Proof.
+    intros H.
+    assert (∃ x y, eval env a = Some (Bool x) ∧ eval env b = Some (Bool y) ∧ s = Bool (x && y)) as (x & y & Ha & Hb & ->).
+    { simpl in H. destruct (eval env a) as [[x | |] |], (eval env b) as [[y | |] |]; simpl in H; try discriminate.
+      injection H as <-. eauto. }
+    pose proof (eval_and_into a b x y Ha Hb) as Hd. unfold mk_and.
+    repeat case_match; subst; try exact Hd; simpl in Ha, Hb |- *;
+      destruct x, y; simpl; congruence.
+  Qed.
+
+  Lemma mk_or_sound a b s : eval env (Or a b) = Some s → eval env (mk_or a b) = Some s.
+  Proof.
+    intros H.
+    assert (∃ x y, eval env a = Some (Bool x) ∧ eval env b = Some (Bool y) ∧ s = Bool (x || y)) as (x & y & Ha & Hb & ->).
+    { simpl in H. destruct (eval env a) as [[x | |] |], (eval env b) as [[y | |] |]; simpl in H; try discriminate.
+      injection H as <-. eauto. }
+    unfold mk_or. repeat case_match; subst; try exact H; simpl in Ha, Hb |- *;
+      destruct x, y; simpl; congruence.
+  Qed.
+
   (** [H] is false when a subterm does not evaluate. *)
   Local Ltac stuck H :=
     exfalso; revert H; unfold option_bind;
@@ -505,6 +635,7 @@ Section sound.
   Lemma opt_sound e s : eval env e = Some s → eval env (opt e) = Some s.
   Proof.
     revert s. induction e; intros s H; cbn [opt]; apply steps_sound;
+      try first [apply mk_not_sound | apply mk_and_sound | apply mk_or_sound];
       cbn [eval] in H |- *; repeat opt_child; try exact H.
   Qed.
 End sound.
@@ -519,6 +650,12 @@ Definition optimize (g : generator) : generator := λ chk cts rt es,
 
 Lemma has_sort_opt env e srt : has_sort env e srt → has_sort env (opt e) srt.
 Proof. intros (s & He & Hs). exists s. split; [by apply opt_sound | done]. Qed.
+
+Lemma eval_opt env e srt : has_sort env e srt → eval env (opt e) = eval env e.
+Proof. intros (s & He & _). rewrite He. by apply opt_sound. Qed.
+
+Lemma holds_opt env e srt : has_sort env e srt → holds env (opt e) ↔ holds env e.
+Proof. intros H. unfold holds. by rewrite (eval_opt _ _ _ H). Qed.
 
 Lemma optimize_correct p g : implements p g → implements p (optimize g).
 Proof.

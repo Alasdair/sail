@@ -5,6 +5,7 @@ open BinPos
 open Compare_dec
 open Datatypes
 open PeanoNat
+open Qcanon
 open Base
 
 module Nat =
@@ -83,3 +84,8 @@ module Z =
   let eq_dec =
     Z.eq_dec
  end
+
+(** val coq_Qc_eq_dec : (coq_Qc, coq_Qc) coq_RelDecision **)
+
+let coq_Qc_eq_dec =
+  coq_Qc_eq_dec

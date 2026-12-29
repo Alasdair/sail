@@ -1,4 +1,5 @@
 [@@@warning "-a"]
+open Datatypes
 
 type __ = Obj.t
 
@@ -11,6 +12,8 @@ type ('a, 'b) coq_RelDecision = 'a -> 'b -> coq_Decision
 val decide_rel : ('a1, 'a2) coq_RelDecision -> 'a1 -> 'a2 -> coq_Decision
 
 val zip_with : ('a1 -> 'a2 -> 'a3) -> 'a1 list -> 'a2 list -> 'a3 list
+
+val prod_map : ('a1 -> 'a2) -> ('a3 -> 'a4) -> ('a1 * 'a3) -> 'a2 * 'a4
 
 type 'a coq_Empty = 'a
 
@@ -41,6 +44,8 @@ type 'm coq_FMap = __ -> __ -> (__ -> __) -> 'm -> 'm
 val fmap : 'a1 coq_FMap -> ('a2 -> 'a3) -> 'a1 -> 'a1
 
 type 'm coq_OMap = __ -> __ -> (__ -> __ option) -> 'm -> 'm
+
+val omap : 'a1 coq_OMap -> ('a2 -> 'a3 option) -> 'a1 -> 'a1
 
 type ('k, 'a, 'm) coq_Lookup = 'k -> 'm -> 'a option
 
